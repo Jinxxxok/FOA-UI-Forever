@@ -110,7 +110,7 @@ end
 -------------------------------------------------------------------------------
 -- 추천 마법부여 (포에버 마법부여 목록 · 지금 전문화 가중치로 고른다)
 --  { 영문 이름, 숙련, 효과 } · 효과 키: 능력치(str agi …) / all 모든 능력치 / wdmg 무기 공격력
---  dodgep · hastep · blockp (1% 단위) / crusader 십자군 / school 속성 주문 피해
+--  dodgep · hastep · blockp (1% 단위) / crusader 성전사 / school 속성 주문 피해
 -------------------------------------------------------------------------------
 local ENCH = {
 	[9] = { -- 손목
@@ -195,7 +195,7 @@ local function EnchValue(fx, w, speed, schools)
 		elseif k == "hastep" then v = v + (w.haste or 0) * n
 		elseif k == "blockp" then v = v + (w.block or 0) * n
 		elseif k == "crusader" then
-			-- 십자군: 자주 힘 +100 (근접만) · 클래식 환산 힘 40 정도
+			-- 성전사(Crusader): 자주 힘 +100 (근접만) · 클래식 환산 힘 40 정도
 			if (w.dps or 0) > 2 then v = v + 40 * (w.str or 0) end
 		elseif k == "fiery" then
 			-- 불타는 무기: 화염 피해 발동 · 무기 초당 공격력 2.5 정도로 친다
@@ -218,7 +218,7 @@ local function EnchValue(fx, w, speed, schools)
 end
 
 local function FxLabel(fx)
-	if fx.crusader then return "십자군", "십자군" end
+	if fx.crusader then return "성전사 (발동 시 힘 +100)", "성전사" end
 	if fx.fiery then return "불타는 무기", "불타는" end
 	if fx.school then return (SCHOOL_KO[fx.sch] or "") .. " 주문 피해 +" .. fx.school, nil end
 	local parts, short = {}, {}
@@ -288,7 +288,8 @@ local ALIAS = { str = { "힘" }, agi = { "민" }, sta = { "체" }, int = { "지"
 	mp5 = { "마나" }, wdmg = { "무공", "공" }, dodgep = { "회피" }, hastep = { "가속" }, blockp = { "막기" } }
 local function Applied(cur, fx)
 	if type(cur) ~= "string" or cur == "" then return false end
-	if fx.crusader then return cur:find("십자군", 1, true) ~= nil or cur:find("Crusader", 1, true) ~= nil end
+	-- 한글 게임 이름은 "성전사" (예전엔 영어 Crusader 를 옮긴 "십자군"으로만 찾아서, 발라 둬도 "적용됨"이 안 떴다)
+	if fx.crusader then return cur:find("성전사", 1, true) ~= nil or cur:find("십자군", 1, true) ~= nil or cur:find("Crusader", 1, true) ~= nil end
 	if fx.fiery then return cur:find("불", 1, true) ~= nil or cur:find("Fiery", 1, true) ~= nil end
 	for k, n in pairs(fx) do
 		if ALIAS[k] then

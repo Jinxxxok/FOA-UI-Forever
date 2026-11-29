@@ -140,7 +140,7 @@ local function ShortStats(text)
 		end
 	end
 	if #parts > 0 then return table.concat(parts, " ") end
-	-- 숫자가 없는 마법부여(예: 십자군)는 이름 그대로
+	-- 숫자가 없는 마법부여(예: 성전사)는 이름 그대로
 	return text
 end
 
