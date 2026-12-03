@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """
 wowf.io 아이템 점수(cv)에서 거꾸로 맞춘 능력치 값 → FOA_UI/Score.lua 의 WOWF 가중치 묶음
- 자료: wowf_weights.txt (wowf.io 포에버 BiS 28 전문화 · 2026-11-26)
+ 자료: wowf_weights.txt (wowf.io 포에버 BiS 28 전문화 · 2026-12-03)
   - 방어구 칸에서 특수 효과 · 세트가 없는 아이템의 점수를 능력치로 최소 제곱 맞춤 (표본 · r2 는 파일에)
   - FOA 단위로 바꾼다: 물리 = 전투력 1 · 시전자 = 주문 공격력 1 · 치유사 = 치유량 1 · 방어 = 체력을 FOA 값 그대로
     치명타는 1% 당 (등급 14 = 1%) · 회피 12 · 무기 막기 15 · 방패 막기 5 = 1%
-  - 표본이 5개(방어 전문화는 맞춤이 거칠어 10개)보다 적거나 0 이하(맞춤 오차)인 능력치는 FOA 값을 그대로 둔다
+  - 표본이 5개(방어 전문화는 맞춤이 거칠어 10개)보다 적거나 0 이하(맞춤 오차 · 0 으로 반올림 포함)인 능력치는 FOA 값을 그대로 둔다
   - 고양 주술사 지능은 FOA 값 (포에버 특성 '정신 기민함' 지능 → 전투력 전환을 사이트가 넣지 않음)
   - 야성 드루이드 무기 초당 공격력은 사이트가 0 으로 쳐서(무기 칸 값 없음) FOA 값 (포에버는 변신 중에도 무기 공격력이 더해짐)
   - 적중 · 방어 숙련은 사이트가 상한을 넘긴 조합 기준이라 FOA 값 (FOA 는 상한까지 남은 만큼 따로 계산)
@@ -80,7 +80,8 @@ def main(wpath, spath, dry):
             v = val(sid)
             if v is None or k in ('heal', 'sp') and role(key, HEAL) or k == 'ap' and role(key, PHYS) or k == 'sp' and not role(key, TANK) and role(key, CASTER):
                 continue
-            new[k] = round(v * per / u, 2 if v * per / u < 10 else 1)
+            r = round(v * per / u, 2 if v * per / u < 10 else 1)
+            if r > 0: new[k] = r  # 0 으로 반올림되는 값(맞춤 잡음)도 FOA 값 그대로
         for k in KEEP.get(key, ()): new.pop(k, None)
         if role(key, CASTER) and 'crit' in new: new['scrit'] = new['crit']
         if not role(key, HEAL) and role(key, CASTER) and 'sp' not in new: pass
@@ -101,7 +102,7 @@ def main(wpath, spath, dry):
         diff = ' '.join(f'{k} {old.get(k, "-")}→{v}' for k, v in sorted(new.items()) if old.get(k) != v)
         report.append(f'{key}: {diff}')
         lines.append(f'\t["{key}"] = {{ ' + ', '.join(f'{k} = {v}' for k, v in sorted(new.items())) + ' },')
-    block = ('-- [자동 생성 · tools/forever/gen_weights.py] wowf.io 포에버 BiS 아이템 점수에서 맞춘 능력치 값 (2026-11-26)\n'
+    block = ('-- [자동 생성 · tools/forever/gen_weights.py] wowf.io 포에버 BiS 아이템 점수에서 맞춘 능력치 값 (2026-12-03)\n'
              '--  위 W 표(공략 우선순위)에 덮어쓴다 · 적중 · 가속 · 방어 숙련 · 계열 주문 공격력은 위 값 그대로\n'
              'local WOWF = {\n' + '\n'.join(lines) + '\n}\n'
              'for key, t in pairs(WOWF) do\n\tlocal w = W[key]\n\tif w then for k, v in pairs(t) do w[k] = v end end\nend\nM.WOWF = WOWF\n')

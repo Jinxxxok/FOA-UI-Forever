@@ -86,7 +86,7 @@ if os.path.exists(wf):
         if kind == 'K':
             cur = body
             d = specs.setdefault(cur, {'pre': [], 'alt': [], 'stats': '', 'E': [], 'C': []})
-            d['pre'], d['alt'], d['from'], d['wg'], d['wgh'], d['walt'] = [], [], 'wowf.io BiS 11/26', {}, {}, []
+            d['pre'], d['alt'], d['from'], d['wg'], d['wgh'], d['walt'] = [], [], 'wowf.io BiS 12/03', {}, {}, []
         elif kind == 'RA':
             specs[cur]['wg'] = wassign(body.split())
         elif kind == 'RH':
@@ -168,7 +168,7 @@ def tokenize(s):
         out.append(f)
     return ''.join(out)
 L = ['-- FOA UI · 포에버 BIS · 준비물 (자동 생성 · tools/forever/gen_bis.py)',
-     '-- 장비 출처: wowf.io 포에버 BiS (2026-11-26 · 28 전문화 · 사이트 추천 조합 = BIS · 칸 순위 = 대체 · gh = 호드 추천이 다른 칸)',
+     '-- 장비 출처: wowf.io 포에버 BiS (2026-12-03 · 28 전문화 · 사이트 추천 조합 = BIS · 칸 순위 = 대체 · gh = 호드 추천이 다른 칸)',
      '--  (예전: MythicSim 포에버 시뮬 BIS 2026-11-22 · wowforever.be — 자료 파일은 tools/forever 에 남겨 둠)',
      '--       Method WoW Forever 공략 (2026-11-04 · 신성 · 보호 성기사 · 회복 드루이드 · 마부 · 소모품 / 11-24 전사 준비물)',
      '--       Wowhead 포에버 공략 (2026-11 · 마법사 · 징벌 성기사 · 조화 드루이드 · 정기 주술사 준비물 · 능력치 순서)',
