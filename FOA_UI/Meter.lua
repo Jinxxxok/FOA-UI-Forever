@@ -651,6 +651,44 @@ function M:ReportMenu(owner, f, detail)
 	self:Report(f, IsInGroup() and "PARTY" or "SAY", detail)
 end
 
+-- 채팅에 보내기: 한 줄씩 차례로
+--  같은 순간에 몰아 보내면 서버에서 순서가 섞여 도착한다 (1 · 3 · 2 · 제목 · 4 · 5)
+--  → 앞 줄이 내 채팅으로 돌아온 걸 보고 다음 줄을 보낸다 · 1초 안에 안 돌아오면 그냥 다음 줄
+local ECHO = {
+	SAY = { "CHAT_MSG_SAY" },
+	PARTY = { "CHAT_MSG_PARTY", "CHAT_MSG_PARTY_LEADER" },
+	RAID = { "CHAT_MSG_RAID", "CHAT_MSG_RAID_LEADER", "CHAT_MSG_RAID_WARNING" },
+	INSTANCE_CHAT = { "CHAT_MSG_INSTANCE_CHAT", "CHAT_MSG_INSTANCE_CHAT_LEADER" },
+	GUILD = { "CHAT_MSG_GUILD" },
+	OFFICER = { "CHAT_MSG_OFFICER" },
+}
+local sendQ, sendWait, sendBusy = {}, nil, false
+local sendF = CreateFrame("Frame")
+local function SendNext()
+	sendWait = nil
+	sendF:UnregisterAllEvents()
+	local item = table.remove(sendQ, 1)
+	if not item then sendBusy = false return end
+	local w = { evs = {} }
+	for _, ev in ipairs(ECHO[item[2]] or {}) do
+		if pcall(sendF.RegisterEvent, sendF, ev) then w.evs[ev] = true end
+	end
+	sendWait = w
+	local ok = pcall(SendChatMessage, item[1], item[2])
+	C_Timer.After((ok and next(w.evs)) and 1 or 0.2, function() if sendWait == w then SendNext() end end)
+end
+sendF:SetScript("OnEvent", function(_, ev, ...)
+	local w = sendWait
+	if not (w and w.evs[ev]) then return end
+	local guid = select(12, ...)
+	-- 전투 중 인스턴스에선 값이 비공개일 수 있다 → 비교가 막히면 1초 기다림으로
+	local ok, mine = pcall(function() return guid ~= nil and guid == UnitGUID("player") end)
+	if ok and mine then
+		sendWait = nil                             -- 리더 · 일반 이벤트가 겹쳐 와도 한 번만
+		C_Timer.After(0, SendNext)
+	end
+end)
+
 function M:Report(f, chan, detail)
 	local lines = {}
 	local ok = pcall(function()
@@ -694,7 +732,16 @@ function M:Report(f, chan, detail)
 		print("|cffFFF468FOA|r " .. (InCombatLockdown() and "전투 중엔 값이 비공개라 보낼 수 없어요\n      |cff8A9099전투가 끝나면 다시 눌러 주세요|r" or "보낼 기록이 없어요"))
 		return
 	end
-	for _, l in ipairs(lines) do pcall(SendChatMessage, l, chan) end
+	-- 야외 '말하기'는 클릭한 그 순간에만 보낼 수 있어서(게임 제한) 예전처럼 한 번에
+	if chan == "SAY" and not (IsInInstance and IsInInstance()) then
+		for _, l in ipairs(lines) do pcall(SendChatMessage, l, chan) end
+		return
+	end
+	for _, l in ipairs(lines) do sendQ[#sendQ + 1] = { l, chan } end
+	if not sendBusy then
+		sendBusy = true
+		SendNext()
+	end
 end
 
 -------------------------------------------------------------------------------
