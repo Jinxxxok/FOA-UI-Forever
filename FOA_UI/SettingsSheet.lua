@@ -459,6 +459,9 @@ function M:BuildRegistry()
 			} },
 			{ t = "표시", rows = {
 				SW("npcIcons", "NPC 역할 아이콘", "상인 · 수리 · 여관 등 머리 위에"),
+				SW("stealthEye", "은신 감지 몹 눈 표시", "은신을 꿰뚫어 보는 몹 이름표 위에 파란 눈 · 전투 중엔 숨김 · 기본은 도적 · 드루이드만",
+					{ def = (function() local _, c = UnitClass("player") return c == "ROGUE" or c == "DRUID" end)(),
+					apply = function() call("Plates", "RefreshEyes") end }),
 				SW("plateGuild", "아군 길드 이름", "아군 플레이어 이름 아래에 <길드> 작게 · 같은 길드는 초록", { def = true }),
 				SW("questObjects", "퀘스트 물체 배지", "줍기 · 부수기 물체 위에 노란 배지"),
 				SW("questSparkle", "퀘스트 물체 반짝임", "배지 주위로 별이 반짝이고 빛이 퍼져요 · 몬스터 전리품처럼", { dep = "questObjects" }),

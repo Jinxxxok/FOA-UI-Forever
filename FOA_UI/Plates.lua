@@ -274,6 +274,20 @@ local function Build(plate)
 	f.sub:SetWidth(W + 40)
 	f.sub:Hide()
 
+	-- 은신 감지 몹 눈 (이름 줄 위 가운데 · UpdateEye)
+	f.eyeGlow = f:CreateTexture(nil, "ARTWORK")
+	f.eyeGlow:SetTexture(Ink.tex.glow)
+	f.eyeGlow:SetSize(34, 34)
+	f.eyeGlow:SetPoint("BOTTOM", f.back, "TOP", 0, 9)
+	f.eyeGlow:SetVertexColor(0.30, 0.62, 1.00, 0.55)
+	f.eyeGlow:Hide()
+	f.eye = f:CreateTexture(nil, "OVERLAY")
+	f.eye:SetSize(18, 18)
+	f.eye:SetPoint("BOTTOM", f.back, "TOP", 0, 17)
+	f.eye:SetTexture(Ink.icon("Eye"))
+	f.eye:SetVertexColor(0.55, 0.80, 1.00)
+	f.eye:Hide()
+
 	-- 내 디버프 (이름 위)
 	f.auras = ns.AuraBox(f, 20, 6, { growUp = true, noMouse = true,
 		groups = { { key = "mine", filter = "HARMFUL|PLAYER" } } })
@@ -540,6 +554,111 @@ local function NpcIDOf(unit)
 	if type(g) ~= "string" then return end
 	local kind, _, _, _, _, id = strsplit("-", g)
 	if kind == "Creature" or kind == "Vehicle" then return tonumber(id) end
+end
+
+-------------------------------------------------------------------------------
+-- 은신 감지 몹: 이름표 위에 파란 눈 (불타는 성전 때 생긴 눈 표시처럼 · 은신 직업용)
+--  1) 고전 자료에서 은신 감지 오라(Stealth Detection 8279 · Invisibility and Stealth Detection 18950)를
+--     지닌 NPC 번호 — CMaNGOS classic-db · VMaNGOS 자료에서 뽑았다 (포에버 서버는 다를 수 있음)
+--  2) 이름표 대상의 강화 효과 중 은신 감지가 보이면 (포에버 새 몹 · 사냥꾼 은신 추적 · 지옥사냥개 편집증 · 인간 지각 등)
+--  전투 중엔 숨긴다 (들킨 뒤엔 필요 없고, 내 디버프 줄과 자리가 겹친다)
+-------------------------------------------------------------------------------
+local STEALTH_NPC = {
+	-- 화산 심장부: Ancient Core Hound
+	[11673] = 1,
+	-- 오닉시아 둥지: Onyxian Warder
+	[12129] = 1,
+	-- 검은날개 둥지: Grethok the Controller
+	[12557] = 1,
+	-- 줄구룹: Bloodseeker Bat, Hooktooth Frenzy
+	[11368] = 1, [11374] = 1,
+	-- 안퀴라즈 폐허: Qiraji Gladiator, Flesh Hunter, Qiraji Warrior, Canal Frenzy
+	[15324] = 1, [15335] = 1, [15387] = 1, [15505] = 1,
+	-- 안퀴라즈 사원: Vekniss Guardian, Qiraji Brainwasher
+	[15233] = 1, [15247] = 1,
+	-- 낙스라마스: Embalming Slime, Living Poison, Instructor Razuvious, Unrelenting Trainee, Spectral Trainee, Deathknight, Shade of Naxxramas, Stoneskin Gargoyle, Plagued Gargoyle, Plagued Deathhound, Spirit of Naxxramas, Deathknight Understudy
+	[16024] = 1, [16027] = 1, [16061] = 1, [16124] = 1, [16127] = 1, [16146] = 1, [16164] = 1, [16168] = 1,
+	[16446] = 1, [16448] = 1, [16449] = 1, [16803] = 1,
+	-- 검은바위 나락: Bloodhound, Bloodhound Mastiff
+	[8921] = 1, [8922] = 1,
+	-- 스트라솔름: Ravaged Cadaver, Mangled Cadaver, Broken Cadaver, Plague Ghoul, Ghoul Ravener, Fleshflayer Ghoul
+	[10381] = 1, [10382] = 1, [10383] = 1, [10405] = 1, [10406] = 1, [10407] = 1,
+	-- 혈투의 전장: Wildspawn Shadowstalker, Eldreth Spectre, Gordok Mastiff, Wandering Eye of Kilrogg
+	[11456] = 1, [11473] = 1, [13036] = 1, [14386] = 1,
+	-- 붉은십자군 수도원: High Inquisitor Fairbanks
+	[4542] = 1,
+	-- 놈리건: Mobile Alert System
+	[7849] = 1,
+	-- 알터랙 계곡: Frostwolf Bloodhound, Stormpike Owl
+	[14282] = 1, [14283] = 1,
+	-- 필드 · 마을 경비 (도시 · 마을 경비 등 50)
+	[853] = 1, [1642] = 1, [1736] = 1, [1737] = 1, [1739] = 1, [1741] = 1, [1827] = 1, [3210] = 1, [3211] = 1,
+	[3213] = 1, [3214] = 1, [3502] = 1, [4624] = 1, [5952] = 1, [7136] = 1, [7975] = 1, [7980] = 1, [8538] = 1,
+	[8539] = 1, [9460] = 1, [10996] = 1, [11190] = 1, [11822] = 1, [12160] = 1, [14363] = 1, [14365] = 1,
+	[14367] = 1, [14375] = 1, [14376] = 1, [14377] = 1, [14378] = 1, [14379] = 1, [14380] = 1, [14389] = 1,
+	[14402] = 1, [14403] = 1, [14404] = 1, [14423] = 1, [14438] = 1, [14439] = 1, [14440] = 1, [14441] = 1,
+	[14442] = 1, [15184] = 1, [15743] = 1, [15961] = 1, [16091] = 1, [16378] = 1, [17765] = 1, [17766] = 1,
+}
+M.STEALTH_NPC = STEALTH_NPC
+-- 은신 감지 오라 (효과 종류 = 은신 감지 · 값이 양수인 것)
+local DETECT_SPELL = {
+	[8279] = true, [18950] = true, [12418] = true, [12608] = true, [16527] = true,
+	[19480] = true, [19885] = true, [20600] = true, [21403] = true, [23217] = true,
+}
+local detectNames
+local function DetectNames()
+	if detectNames then return detectNames end
+	local t = {}
+	for id in pairs(DETECT_SPELL) do
+		local ok, n = pcall(function()
+			return (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+		end)
+		if ok and type(n) == "string" and n ~= "" then t[n] = true end
+	end
+	detectNames = t
+	return t
+end
+
+-- 켜짐: 설정에서 고른 대로 · 안 골랐으면 은신 직업(도적 · 드루이드)만
+local function EyeWanted()
+	local v = Ink.db and Ink.db.stealthEye
+	if v == nil then
+		local _, c = UnitClass("player")
+		return c == "ROGUE" or c == "DRUID"
+	end
+	return v and true or false
+end
+M.EyeWanted = EyeWanted
+
+local function DetectsStealth(unit)
+	local id = NpcIDOf(unit)
+	if id and STEALTH_NPC[id] then return true end
+	local list = ns.ReadAuras and ns.ReadAuras(unit, "HELPFUL", 40)
+	if not list then return false end
+	local names = DetectNames()
+	for _, d in ipairs(list) do
+		local sid = plain(d.spellId)
+		if sid and DETECT_SPELL[sid] then return true end
+		local n = plain(d.name)
+		if n and names[n] then return true end
+	end
+	return false
+end
+M.DetectsStealth = DetectsStealth
+
+function M:UpdateEye(f)
+	if not (f and f.eye) then return end
+	local show = false
+	if f.unit and not f.friendly and not f.object and EyeWanted() and not InCombatLockdown() then
+		local ok, det = pcall(DetectsStealth, f.unit)
+		show = ok and det and true or false
+	end
+	f.eye:SetShown(show)
+	f.eyeGlow:SetShown(show)
+end
+
+function M:RefreshEyes()
+	for _, f in pairs(plates) do pcall(self.UpdateEye, self, f) end
 end
 
 -- 퀘스트 아이템 이름 (비교용으로 다듬은 것) · 아직 못 불러왔으면 요청만 하고 다음 번에
@@ -1142,6 +1261,7 @@ function M:UpdateAll(f)
 	self:UpdateLook(f)
 	self:UpdateAuras(f)
 	self:UpdateCast(f)
+	pcall(self.UpdateEye, self, f)
 end
 
 local function Plain(fn, ...)
@@ -1195,6 +1315,7 @@ function M:SetFriendly(f, friendly)
 	f.pct:SetShown(not friendly)
 	f.auras:SetShown(not friendly)
 	if friendly then f.auras:SetUnit("none") end
+	if friendly and f.eye then f.eye:Hide(); f.eyeGlow:Hide() end
 	if friendly then
 		f.cast:Hide()
 		if f.lvl then f.lvl:Hide() end
@@ -1557,6 +1678,8 @@ function M:Init()
 		e:RegisterEvent(ev)
 	end
 	pcall(e.RegisterEvent, e, "PLAYER_SOFT_INTERACT_CHANGED")
+	pcall(e.RegisterEvent, e, "PLAYER_REGEN_DISABLED")
+	pcall(e.RegisterEvent, e, "PLAYER_REGEN_ENABLED")
 	local function OnEvent(_, event, unit)
 		if event == "PLAYER_SOFT_INTERACT_CHANGED" then
 			-- 바라보는 물체가 바뀔 때마다 진단 기록 (이름표가 안 생기는 경우도 알 수 있게)
@@ -1592,6 +1715,9 @@ function M:Init()
 		elseif event == "NAME_PLATE_UNIT_REMOVED" then
 			M:OnRemoved(unit)
 			return
+		elseif event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then
+			M:RefreshEyes()
+			return
 		elseif event == "PLAYER_TARGET_CHANGED" then
 			for _, f in pairs(plates) do if not f.friendly then M:UpdateLook(f) end end
 			return
@@ -1614,6 +1740,7 @@ function M:Init()
 			M:UpdateHealth(f)
 		elseif event == "UNIT_AURA" then
 			if not f.auras:IsLive() then M:UpdateAuras(f) end
+			pcall(M.UpdateEye, M, f)
 		elseif event:find("^UNIT_THREAT") then
 			M:UpdateLook(f)
 		elseif event:find("^UNIT_SPELLCAST") then
