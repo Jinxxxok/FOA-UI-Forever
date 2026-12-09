@@ -333,9 +333,40 @@ ns.FOREVER_LOOT = {
 			{ "군주 발타라크", { 22336, 22335, 22302, 22340, 22337, 22343, 22342, 22339 }, 16042, 2, "Lord Valthalak" },
 			{ "사령관 드라키사스", { 16663, 12592, 12602, 22253, 22267, 13141, 16674, 16730, 16690, 16700, 16726, 16688, 16721, 16666, 16706, 22269, 13142, 13098, 22268 }, 10363, 0, "General Drakkisath" },
 			{ "제드 룬와처", { 12605, 12604, 12930 }, 10509, 1, "Jed Runewatcher" } } },
-		{ key = "onyxia", ko = "오닉시아의 둥지", en = "Onyxia's Lair", lo = 60, hi = 60, inst = 249, ui = 248, entr = { 1445, 52.3, 76.2 }, raid = true,
+		{ key = "onyxia", ko = "오닉시아의 둥지", en = "Onyxia's Lair", lo = 60, hi = 60, inst = 249, ui = 248, entr = { 1445, 52.3, 76.2 }, raid = true, size = 40, learn = true,
 			bosses = {
 			{ "오닉시아", { 18423, 18422, 18705, 17966 }, 10184, 0, "Onyxia" } } },
+		-- 1.60.1 공격대 2곳 (2026-12-10 08:00 개방) · 보스 이름 · 순서 · NPC 번호 = 게임 업적 조건 (지하 심굴 62035 · 하이잘 정상 62034, Wowhead 포에버)
+		--  포에버 공격대 전리품은 서버에 숨겨져 있어(누가 실제로 보기 전엔 데이터마이닝도 안 됨) 개방 때 공개된 표가 하나도 없다
+		--  → 비워 두고 learn = true: 보스를 잡은 뒤 전리품(시체 · 주사위 · 전리품 기록 · 개인 획득)을 보면 FOA 가 기억해 채운다 (Ink.db.lootSeen)
+		--  NPC 번호를 모르는 보스(여럿이 싸우는 전투 등)는 음수 자리 번호 · 전투 종료 이름(업적 조건의 게임 언어 이름)으로 맞춘다
+		--  오닉시아도 포에버 전리품은 아직 모름 (AllTheThings: "Unclear what the lootable will be") → 같은 방법으로 채운다
+		--  진행 순서는 아직 모름: 하이잘 정상은 수호자 반달라르로 시작해 여러 길로 갈라졌다가 야생의 왕으로 끝난다고 알려짐 (블리자드 소개)
+		{ key = "barrow", ko = "지하 심굴", en = "Barrow Deeps", lo = 60, hi = 60, raid = true, size = 10, ach = 62035, learn = true,
+			bosses = {
+			{ "Chillhowl", {  }, 259867, 0, "Chillhowl" },
+			{ "Khalith the Dreadspinner", {  }, 259902, 0, "Khalith the Dreadspinner" },
+			{ "Amethrax", {  }, 259907, 0, "Amethrax" },
+			{ "Ravus and Darlissa", {  }, 259905, 0, "Ravus and Darlissa" },
+			{ "Elder Tangleclaw", {  }, 259904, 0, "Elder Tangleclaw" },
+			{ "Well of Sorrow", {  }, 259866, 0, "Well of Sorrow" },
+			{ "Del'lynar Songwood", {  }, 259911, 0, "Del'lynar Songwood" },
+			{ "Sonya Darkhallow", {  }, 259912, 0, "Sonya Darkhallow" } } },
+		{ key = "hyjal", ko = "하이잘 정상", en = "Hyjal Summit", lo = 60, hi = 60, raid = true, size = 20, ach = 62034, learn = true,
+			bosses = {
+			{ "Bandalar", {  }, 249790, 0, "Bandalar" },
+			{ "Time-Lost Battalion", {  }, -1, 0, "Time-Lost Battalion" },
+			{ "Old Gloomlurker", {  }, 250070, 0, "Old Gloomlurker" },
+			{ "Kathris the Haunted", {  }, 250077, 0, "Kathris the Haunted" },
+			{ "Elder Minderel", {  }, -2, 0, "Elder Minderel" },
+			{ "Council of Thorns", {  }, -3, 0, "Council of Thorns" },
+			{ "The Wild King", {  }, 250079, 0, "The Wild King" },
+			{ "Ancient of Decay", {  }, 250076, 0, "Ancient of Decay" },
+			{ "Sylvestris Dusksong", {  }, -4, 0, "Sylvestris Dusksong" },
+			{ "Gharalis the Abyssal", {  }, -5, 0, "Gharalis the Abyssal" },
+			{ "Anara Chillwind", {  }, 249787, 0, "Anara Chillwind" },
+			{ "Tracker Stillwind", {  }, 250074, 0, "Tracker Stillwind" },
+			{ "Nythus the Dreambound", {  }, -6, 0, "Nythus the Dreambound" } } },
 		-- 1.60.1 새 던전 3곳 (2026-11-15): 보스 · NPC 번호 · 알카즈 전리품 = AllTheThings 원본 자료(.contrib/.db/forever)
 		--  검은아귀 · 구체자 전리품 = 공개 전리품 표(timesaver.gg · wowtbc.gg, 아이템은 Wowhead 포에버 번호) · 비어 있는 보스는
 		--  게임 안에서 보스 시체를 열면 FOA 가 줍는 아이템을 기억해 채운다 (Ink.db.lootSeen)

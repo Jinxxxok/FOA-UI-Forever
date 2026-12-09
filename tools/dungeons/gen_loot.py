@@ -6,6 +6,8 @@
        던전 한글 이름 · 권장 레벨 · 보스 한글 이름 · 순서: wowf.io 던전 안내 (게임 속 이름)
  게임 안에서는 보스 이름을 클라이언트에서 다시 읽어 와 덮어쓴다 (언어별 정확한 이름)
 사용: python3 -I gen_loot.py dungeons.json ForeverLoot.lua
+ ※ 1.60.1 새 던전 3곳 · 공격대 2곳(지하 심굴 barrow · 하이잘 정상 hyjal, 2026-12-10)과 오닉시아의 learn · size 표시는
+   ForeverLoot.lua 에 손으로 넣은 것 (공격대 전리품은 개방 때 공개 자료가 없어 게임 안에서 배움) → 다시 만들면 옮겨 넣기
 """
 import sys, json
 

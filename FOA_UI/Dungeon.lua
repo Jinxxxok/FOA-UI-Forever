@@ -679,23 +679,41 @@ local function OtherFactionItem(id)
 	return facN ~= 0 and not t[facN]
 end
 
+-- 1.60.1 공격대: 게임 업적 조건 = 보스 목록 ({ name = 게임 언어 이름, type = 조건 종류, asset = 처치 NPC(종류 0) 또는 전투 번호 })
+--  자료(ForeverLoot)의 보스 순서 = 업적 조건 순서 · 업적 자료를 아직 못 읽으면 nil (다음에 다시)
+function M.RaidCrit(d)
+	if not (d and d.ach and GetAchievementNumCriteria and GetAchievementCriteriaInfo) then return nil end
+	M.raidCrit = M.raidCrit or {}
+	local c = M.raidCrit[d.key]
+	if c then return c end
+	local ok, n = pcall(GetAchievementNumCriteria, d.ach)
+	n = ok and plain(n)
+	if type(n) ~= "number" or n == 0 then return nil end
+	c = {}
+	for i = 1, n do
+		local ok2, name, ctype, _, _, _, _, _, asset = pcall(GetAchievementCriteriaInfo, d.ach, i)
+		name = ok2 and plain(name) or nil
+		c[i] = { name = (type(name) == "string" and name ~= "") and name or nil, type = ok2 and plain(ctype) or nil, asset = ok2 and plain(asset) or nil }
+	end
+	M.raidCrit[d.key] = c
+	return c
+end
+function M.RaidCritFor(d, bi, b)
+	local c = M.RaidCrit(d)
+	if not c then return nil end
+	if b[3] and b[3] > 0 then
+		for _, e in ipairs(c) do if e.type == 0 and e.asset == b[3] then return e end end
+	end
+	return c[bi]
+end
+
 ForeverScan = function(key, quiet)
 	local d = FLoot(key)
 	if not d then return end
 	local data = { id = key, name = d.ko or d.en, lo = d.lo, hi = d.hi, bosses = {}, missing = 0, d = d }
 	local seen = Ink.db and Ink.db.lootSeen and Ink.db.lootSeen[key]
-	for bi, b in ipairs(d.bosses) do
-		local boss = { index = bi, name = b[1], npc = b[3], rare = (b[4] or 0) >= 1, kind = b[4], en = b[5], items = {} }
-		-- 자료 전리품 + 게임 안에서 그 보스에게서 주운 장비
-		local ids = b[2]
-		local got = seen and b[3] and seen[b[3]]
-		if got then
-			ids = {}
-			local has = {}
-			for _, id in ipairs(b[2]) do ids[#ids + 1] = id; has[id] = true end
-			for id in pairs(got) do if not has[id] then ids[#ids + 1] = id end end
-		end
-		for _, id in ipairs(ids) do
+	local function AddItems(boss, list, bi, bname)
+		for _, id in ipairs(list) do
 			local iid, _, _, loc, icon = C_Item.GetItemInfoInstant(id)
 			-- 게임 자료에 없는 아이템(패치로 바뀐 번호)은 건너뛴다. 안 그러면 영원히 "불러오는 중"
 			if iid and not OtherFactionItem(id) then
@@ -712,11 +730,47 @@ ForeverScan = function(key, quiet)
 				local q = QualityOf(id)
 				table.insert(boss.items, {
 					id = id, name = name, link = link, icon = icon, slot = loc and EQUIP_EJ[loc], quality = q or 2,
-					inst = key, boss = bi, bossName = b[1], npc = b[3], rare = (b[4] or 0) >= 1, kind = b[4],
+					inst = key, boss = bi, bossName = bname, npc = boss.npc, rare = boss.rare, kind = boss.kind,
 				})
 			end
 		end
+	end
+	local function Merge(base, got)
+		if not got then return base end
+		local ids, has = {}, {}
+		for _, id in ipairs(base) do ids[#ids + 1] = id; has[id] = true end
+		local more = {}
+		for id in pairs(got) do if not has[id] then more[#more + 1] = id end end
+		table.sort(more)
+		for _, id in ipairs(more) do ids[#ids + 1] = id end
+		return ids
+	end
+	for bi, b in ipairs(d.bosses) do
+		local boss = { index = bi, name = b[1], npc = b[3], rare = (b[4] or 0) >= 1, kind = b[4], en = b[5], items = {} }
+		-- 공격대: 업적 조건의 게임 언어 이름 · 처치 NPC(자료에 NPC 번호가 없는 보스) · 전투 번호
+		if d.ach then
+			local ce = M.RaidCritFor(d, bi, b)
+			if ce and ce.name then boss.name = ce.name end
+			if ce and ce.type == 0 and type(ce.asset) == "number" and ce.asset > 0 and (b[3] or 0) <= 0 then
+				M.raidAlias = M.raidAlias or {}
+				M.raidAlias[ce.asset] = { key, b[3] }
+			end
+			if ce and ce.type and ce.type ~= 0 then boss.encAsset = ce.asset end
+		end
+		-- 자료 전리품 + 게임 안에서 그 보스에게서 주운 장비
+		AddItems(boss, Merge(b[2], seen and b[3] and seen[b[3]]), bi, b[1])
 		data.bosses[bi] = boss
+	end
+	-- 공격대: 어느 보스인지 못 맞춘 전투에서 주운 것 ("?전투 이름") → 따로 한 줄
+	if d.learn and seen then
+		for k, got in pairs(seen) do
+			if type(k) == "string" and k:sub(1, 1) == "?" then
+				local bi = #data.bosses + 1
+				local boss = { index = bi, name = k:sub(2), npc = k, rare = false, kind = 0, en = k:sub(2), items = {} }
+				AddItems(boss, Merge({}, got), bi, boss.name)
+				data.bosses[bi] = boss
+			end
+		end
 	end
 	return data
 end
@@ -1240,7 +1294,7 @@ local DOWN_C = { 0.44, 0.83, 0.6 }
 -- 보스 이름: 게임 클라이언트가 알려 주는 이름(언어별 정확한 이름) → 없으면 자료의 한글 이름
 local npcNames = {}
 local function NpcName(id)
-	if not id or id == 0 then return end
+	if type(id) ~= "number" or id <= 0 then return end
 	local v = npcNames[id]
 	if v then return v ~= false and v or nil end
 	local db = Ink.db
@@ -2299,9 +2353,17 @@ function M:MatchInstance()
 	if byFloor then return byFloor, true end
 	local list = ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}
 	local byUi, cands = {}, {}
+	-- 이름 비교는 띄어쓰기 · 기호 · 앞의 "The" 를 빼고도 (새 공격대: "지하 심굴" ↔ "지하심굴", "The Barrow Deeps" ↔ "Barrow Deeps")
+	local function Norm(x)
+		if type(x) ~= "string" then return end
+		x = x:lower():gsub("^the%s+", ""):gsub("[%s%p]", "")
+		return x ~= "" and x or nil
+	end
+	local nn = Norm(name)
 	for _, d in ipairs(list) do
 		if not d.soon then
 			local hit = (d.inst and d.inst == instID) or (name and (name == d.ko or name == d.en or name == d.groupKo))
+				or (nn and d.raid and (nn == Norm(d.ko) or nn == Norm(d.en)))
 			if d.ui and ui and d.ui == ui then byUi[#byUi + 1] = d; hit = true end
 			if hit then cands[#cands + 1] = d end
 		end
@@ -2784,6 +2846,11 @@ function M:BossTooltip(owner, bi)
 	local bnote = b.npc and ns.DUNGEON_BOSS_NOTES and ns.DUNGEON_BOSS_NOTES[b.npc]
 	if bnote then Ink.TipLine(GameTooltip, bnote, 0.89, 0.75, 0.48) end
 	if b.killed then GameTooltip:AddLine("처치함", DOWN_C[1], DOWN_C[2], DOWN_C[3]) end
+	if nAll == 0 and data.d and data.d.learn then
+		GameTooltip:AddLine("전리품 자료가 아직 없어요 (포에버 공격대 전리품은 서버에 숨겨져 있음)", 0.7, 0.72, 0.75, true)
+		GameTooltip:AddLine("잡은 뒤 전리품 창 · 주사위 · 전리품 기록을 보면 FOA 가 기억해 여기 채워요", 0.89, 0.75, 0.48, true)
+	end
+	if type(b.npc) == "string" then GameTooltip:AddLine("어느 보스인지 아직 못 맞춘 전투에서 기억한 전리품", 0.7, 0.72, 0.75, true) end
 	GameTooltip:AddDoubleLine("전리품", nAll .. "개", 0.7, 0.72, 0.75, 1, 1, 1)
 	GameTooltip:AddDoubleLine("내 직업", nCls .. "개", 0.7, 0.72, 0.75, 1, 1, 1)
 	if nRec > 0 then GameTooltip:AddDoubleLine("추천 (BIS · 대체)", nRec .. "개", 0.7, 0.72, 0.75, 1, 0.96, 0.41) end
@@ -3247,6 +3314,7 @@ function M:PaintList(f, data, mode)
 			h.name:SetText(FOREVER and BossName(b) or b.name)
 			local sum = (nb > 0 and ("BIS " .. nb) or "") .. ((nb > 0 and na > 0) and " · " or "") .. (na > 0 and ("대체 " .. na) or "")
 			if sum == "" and FOREVER then sum = (#list > 0) and (#list .. "개") or (mode == "class" and "내 직업 없음" or "") end
+			if FOREVER and #b.items == 0 and data.d and data.d.learn then sum = "잡으면 기록" end
 			if b.rare and FOREVER then sum = (b.kind == 3 and "아무 몹" or ((b.kind or 1) >= 2 and "선택" or "희귀")) .. (sum ~= "" and (" · " .. sum) or "") end
 			h.sum:SetText(done and "처치함" or sum)
 			h:SetAlpha((done or (FOREVER and #list == 0)) and 0.55 or 1)
@@ -3298,7 +3366,13 @@ function M:PaintList(f, data, mode)
 	end
 	f.empty:SetShown(nr == 0)
 	local emptyText
-	if not data or (data.d and data.d.soon) then
+	local learnEmpty = data and data.d and data.d.learn
+	if learnEmpty then
+		for _, b in ipairs(data.bosses) do if #b.items > 0 then learnEmpty = false break end end
+	end
+	if learnEmpty then
+		emptyText = "포에버 공격대 전리품은 서버에 숨겨져 있어\n아직 어디에도 자료가 없어요\n보스를 잡고 전리품을 보면 FOA 가 기억해 채워요"
+	elseif not data or (data.d and data.d.soon) then
 		local d = FOREVER and FLoot(self.showing)
 		emptyText = (d and d.soon) and "아직 열리지 않은 던전이에요\n열리면 전리품이 여기 나와요" or "전리품 정보를 불러오는 중…"
 	elseif mode == "all" then
@@ -5708,6 +5782,12 @@ function M:OnForeverEnter()
 				if ForMyClass(it) then nCls = nCls + 1 end
 			end
 		end
+		local nItems = 0
+		for _, b in ipairs(data.bosses) do nItems = nItems + #b.items end
+		if data.d and data.d.learn and nItems == 0 then
+			M:Toast(data.name, nil, nil, string.format("보스 %d  ·  전리품은 잡으면 FOA 가 기억해요 (공개 자료 없음)  ·  지도(M)", nMain))
+			return
+		end
 		M:Toast(data.name, nil, nil, string.format("보스 %d  ·  내 직업 장비 %d  ·  |cffFFF468추천 %d|r  ·  지도(M)에서 진행 경로", nMain, nCls, nRec))
 	end)
 end
@@ -5720,10 +5800,119 @@ local function NormName(s)
 	return s ~= "" and s or nil
 end
 
+-------------------------------------------------------------------------------
+-- 1.60.1 공격대 전리품 배우기 (learn = true: 지하 심굴 · 하이잘 정상 · 오닉시아)
+--  포에버 공격대 전리품은 서버에 숨겨져 있어 개방 때 공개된 표가 없다 → 보스를 잡은 직후 보이는 전리품을 그 보스 것으로 기억
+--   · 시체 · 상자 전리품 창 (자료에 있는 보스 NPC, 또는 전투가 끝난 직후 처음 연 시체 = 그 보스 → NPC 번호도 기억)
+--   · 주사위(그룹 전리품) · 전리품 기록(전투 번호) · 개인 획득(전투 번호)
+--  기억한 것은 Ink.db.lootSeen[던전][보스 자리 번호] (계정 공유) · 어느 보스인지 못 맞추면 "?전투 이름" 줄로
+-------------------------------------------------------------------------------
+-- 전투 → 보스 자리 번호 (자료 NPC 또는 음수 자리 번호)
+function M:RaidMatch(key, name, encID)
+	encID = plain(encID)
+	local el = Ink.db and Ink.db.encLearn and encID and Ink.db.encLearn[encID]
+	if el and el[1] == key then return el[2] end
+	local data = self:Scan(key, true)
+	if not data then return end
+	local n = NormName(name)
+	local best
+	for _, b in ipairs(data.bosses) do
+		if type(b.npc) == "number" and b.npc ~= 0 then
+			if encID and b.encAsset and b.encAsset == encID then return b.npc end
+			for _, cand in ipairs({ BossName(b), b.name, b.en }) do
+				local c = NormName(cand)
+				if c and n then
+					if c == n then return b.npc end
+					if #c >= 2 and #n >= 2 and (n:find(c, 1, true) or c:find(n, 1, true)) then best = best or b.npc end
+				end
+			end
+		end
+	end
+	return best
+end
+
+-- 기억할 아이템인가: 장비(고급 이상) · 영웅 이상 무엇이든(징표 · 퀘스트 시작 등) · 제조법
+M.LINK_Q = { ["9d9d9d"] = 0, ["ffffff"] = 1, ["1eff00"] = 2, ["0070dd"] = 3, ["a335ee"] = 4, ["ff8000"] = 5 }
+function M.RaidRecord(key, rowId, link)
+	local id = type(link) == "string" and tonumber(link:match("item:(%d+)"))
+	if not (key and rowId and id) then return end
+	local _, _, _, loc, _, classID = C_Item.GetItemInfoInstant(id)
+	local q = C_Item.GetItemQualityByID and C_Item.GetItemQualityByID(id)
+	if type(q) ~= "number" then q = M.LINK_Q[(link:match("|c%x%x(%x%x%x%x%x%x)") or ""):lower()] or 2 end
+	local keep = (loc and EQUIP_EJ[loc] and q >= 2) or q >= 4 or (classID == 9 and q >= 2)
+	if not keep then return end
+	Ink.db.lootSeen = Ink.db.lootSeen or {}
+	local t = Ink.db.lootSeen[key] or {}
+	Ink.db.lootSeen[key] = t
+	t[rowId] = t[rowId] or {}
+	if t[rowId][id] then return end
+	t[rowId][id] = true
+	M.cache[key] = nil
+	M.dirty = true
+	if not M.raidPaintPend then
+		M.raidPaintPend = true
+		C_Timer.After(0.5, function()
+			M.raidPaintPend = nil
+			if M.sidebar and M.sidebar:IsShown() then pcall(M.PaintSidebar, M) end
+		end)
+	end
+	return true
+end
+-- 방금 끝난 공격대 전투 (window 초 안) → 보스 자리 번호 (못 맞췄으면 "?전투 이름")
+function M:RaidRecent(key, window, encID)
+	local le = self.lastEnc
+	if not (le and le.key == key and GetTime() - le.t < (window or 120)) then return end
+	if encID and le.enc and plain(encID) ~= le.enc then return end
+	return le.id or ("?" .. (le.name or "?"))
+end
+-- 전투 번호가 붙은 전리품 (전리품 기록 · 개인 획득)
+function M:RaidLootByEnc(encID, link)
+	encID = plain(encID)
+	local key = self.hereKey
+	local d = key and FLoot(key)
+	if not (d and d.learn and type(encID) == "number" and encID > 0) then return end
+	local el = Ink.db and Ink.db.encLearn and Ink.db.encLearn[encID]
+	local rowId = (el and el[1] == key and el[2]) or self:RaidRecent(key, 900, encID)
+	if rowId then M.RaidRecord(key, rowId, link) end
+end
+function M:RaidLootHistory(encID)
+	if not (C_LootHistory and C_LootHistory.GetSortedDropsForEncounter) then return end
+	local ok, drops = pcall(C_LootHistory.GetSortedDropsForEncounter, plain(encID))
+	if not (ok and type(drops) == "table") then return end
+	for _, dr in ipairs(drops) do
+		local link = type(dr) == "table" and plain(dr.itemHyperlink)
+		if link then self:RaidLootByEnc(encID, link) end
+	end
+end
+-- 주사위(그룹 전리품): 출처를 모르니 전투가 끝난 직후(2분)만 그 보스 것으로
+function M:RaidLootRoll(rollID)
+	local key = self.hereKey
+	local d = key and FLoot(key)
+	if not (d and d.learn and GetLootRollItemLink) then return end
+	local rowId = self:RaidRecent(key, 120)
+	if not rowId then return end
+	local ok, link = pcall(GetLootRollItemLink, rollID)
+	link = ok and plain(link)
+	if link then M.RaidRecord(key, rowId, link) end
+end
+
 function M:OnBossKilled(name, encID)
 	local key = self.hereKey or self:MatchInstance()
 	name = plain(name)
 	if not key or type(name) ~= "string" then return end
+	local d0 = FLoot(key)
+	if d0 and d0.learn then
+		local rid = self:RaidMatch(key, name, encID)
+		local e = plain(encID)
+		self.lastEnc = { key = key, id = rid, name = name, enc = type(e) == "number" and e or nil, t = GetTime() }
+		if rid then
+			if type(e) == "number" and e > 0 then
+				Ink.db.encLearn = Ink.db.encLearn or {}
+				Ink.db.encLearn[e] = { key, rid }
+			end
+			return self:MarkKill(key, rid)
+		end
+	end
 	local n = NormName(name)
 	-- 지금 날개 먼저, 못 맞추면 같은 던전의 다른 날개 (검은바위 첨탑 하층 ↔ 상층 등: 날개를 잘못 짐작하고 있었을 때)
 	local keys = { key }
@@ -5778,11 +5967,45 @@ function M:CheckLoot()
 			for _, b in ipairs(o.bosses or {}) do if b[3] and b[3] > 0 and not boss[b[3]] then boss[b[3]] = o.key end end
 		end
 	end
+	-- 공격대(learn): 배운 시체 NPC → 보스 자리 번호 (여럿이 싸우는 전투의 다른 NPC · 자료에 NPC 번호가 없는 보스)
+	local learn = d.learn
+	local alias = learn and Ink.db.bossAlias and Ink.db.bossAlias[key]
 	for i = 1, (GetNumLootItems() or 0) do
 		local src = { GetLootSourceInfo(i) }
 		for j = 1, #src, 2 do
 			local guid = plain(src[j])
-			if type(guid) == "string" then
+			local gkind = type(guid) == "string" and strsplit("-", guid)
+			if learn and type(guid) == "string" then
+				local oid = tonumber((select(6, strsplit("-", guid))))
+				local rowId
+				local le = self.lastEnc
+				local tag = oid and ((gkind == "GameObject" and "o" or "n") .. oid)
+				if gkind ~= "GameObject" and oid and boss[oid] == key then
+					rowId = oid
+				elseif gkind ~= "GameObject" and oid then
+					rowId = alias and alias[oid]
+					local ra = not rowId and M.raidAlias and M.raidAlias[oid]
+					if ra and ra[1] == key then rowId = ra[2] end
+				end
+				-- 방금 잡은 보스의 시체를 이미 알아봤으면 다른 시체(일반 몹)는 그 보스 것으로 치지 않는다
+				if rowId and le and le.key == key and rowId == le.id then le.src = le.src or tag end
+				if not rowId and oid then
+					-- 처음 보는 시체 · 상자: 공격대 전투가 끝난 직후(5분) 처음 연 것 하나만 그 보스 것으로 (일반 몹 전리품이 섞이지 않게)
+					if le and le.key == key and GetTime() - le.t < 300 and (not le.src or le.src == tag) then
+						le.src = tag
+						rowId = le.id or ("?" .. (le.name or "?"))
+						if gkind ~= "GameObject" and le.id then
+							Ink.db.bossAlias = Ink.db.bossAlias or {}
+							Ink.db.bossAlias[key] = Ink.db.bossAlias[key] or {}
+							Ink.db.bossAlias[key][oid] = le.id
+						end
+					end
+				end
+				if rowId then
+					if type(rowId) == "number" then self:MarkKill(key, rowId) end
+					M.RaidRecord(key, rowId, GetLootSlotLink and GetLootSlotLink(i))
+				end
+			elseif type(guid) == "string" then
 				local npc = tonumber((select(6, strsplit("-", guid))))
 				if npc and boss[npc] then
 					if boss[npc] ~= key then
@@ -7049,11 +7272,23 @@ function M:Init()
 		-- 던전 입장 · 보스 처치 (진행 경로)
 		local w = CreateFrame("Frame")
 		for _, ev in ipairs({ "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "ENCOUNTER_END", "BOSS_KILL", "PLAYER_TARGET_CHANGED",
-			"LOOT_OPENED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_REGEN_ENABLED" }) do
+			"LOOT_OPENED", "UPDATE_MOUSEOVER_UNIT", "PLAYER_REGEN_ENABLED",
+			-- 공격대 전리품 배우기: 주사위 · 개인 획득 · 전리품 기록 (없는 이벤트는 등록이 실패해도 그냥 넘어간다)
+			"START_LOOT_ROLL", "ENCOUNTER_LOOT_RECEIVED", "LOOT_HISTORY_UPDATE_ENCOUNTER", "LOOT_HISTORY_UPDATE_DROP" }) do
 			pcall(w.RegisterEvent, w, ev)
 		end
 		pcall(w.RegisterUnitEvent, w, "UNIT_HEALTH", "target")
-		w:SetScript("OnEvent", function(_, event, a1, a2, _, _, a5)
+		w:SetScript("OnEvent", function(_, event, a1, a2, a3, _, a5)
+			if event == "START_LOOT_ROLL" then
+				if M.hereKey then pcall(M.RaidLootRoll, M, a1) end
+				return
+			elseif event == "ENCOUNTER_LOOT_RECEIVED" then
+				if M.hereKey then pcall(M.RaidLootByEnc, M, a1, a3) end
+				return
+			elseif event == "LOOT_HISTORY_UPDATE_ENCOUNTER" or event == "LOOT_HISTORY_UPDATE_DROP" then
+				if M.hereKey then pcall(M.RaidLootHistory, M, a1) end
+				return
+			end
 			if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
 				if event == "PLAYER_ENTERING_WORLD" then M.visit = (M.visit or 0) + 1; M.wingSeen = nil; M.enterTries = 0 end
 				C_Timer.After(1, function() pcall(DQS.NoteEnter); pcall(M.OnForeverEnter, M) end)
