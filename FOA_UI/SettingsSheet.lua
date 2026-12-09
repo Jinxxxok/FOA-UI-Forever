@@ -353,6 +353,8 @@ function M:BuildRegistry()
 				SW("chatOutline", "채팅 글자 테두리", "밝은 배경에서도 또렷하게", { def = false, apply = chatFont }),
 				SW("chatArrows", "채팅 화살표로 지난 글", "입력창에서 위 · 아래 화살표로 보냈던 글 다시 부르기", { def = true,
 					apply = function() call("Blizzard", "SetupChatHistory") end }),
+				SW("chatVoice", "음성 대화 버튼", "채팅창 오른쪽 위 · 파티 · 공격대 음성 들어가기 · 마이크 · 소리 끄기", { def = true,
+					apply = function() call("ChatFonts", "PaintVoice") end }),
 			} },
 			{ t = "화면 구성", rows = {
 				SW("launcher", "진영 메뉴", "왼쪽 위 진영 문양 메뉴", { reload = true, hud = "launcher" }),

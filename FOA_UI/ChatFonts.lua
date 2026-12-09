@@ -450,10 +450,240 @@ function M:BuildGear()
 	self.gear = g
 end
 
+-------------------------------------------------------------------------------
+-- 음성 대화 (톱니바퀴 왼쪽): 기본 채팅창 왼쪽 버튼 줄의 음성 버튼을 FOA 모양으로
+--  · 헤드셋: 파티 · 공격대 음성 참여 / 나가기 (공대장이 음성을 켜면 여기로 들어간다) · 오른쪽 클릭 = 대화 채널 · 음성 설정
+--  · 마이크 · 스피커: 음성에 들어가 있을 때만 · 내 마이크 끄기 / 소리 끄기 (빨강 = 꺼짐) · 말하는 중이면 마이크가 밝게
+--  블리자드 아이콘(chatframe-button-icon-*)을 FOA 색으로 칠해 쓴다 (새 그림 파일 없이 /reload 로 바로)
+-------------------------------------------------------------------------------
+local VC = C_VoiceChat
+local RED = { 0.95, 0.42, 0.42 }
+
+local function VoiceUsable()
+	if not (VC and VC.IsEnabled) then return false end
+	local ok, en = pcall(VC.IsEnabled)
+	if not (ok and en) then return false end
+	if VC.IsParentalDisabled then
+		local okP, pd = pcall(VC.IsParentalDisabled)
+		if okP and pd then return false end
+	end
+	return true
+end
+
+local function ActiveID()
+	local ok, id = pcall(VC.GetActiveChannelID)
+	return ok and id or nil
+end
+
+-- 지금 그룹의 음성 채널 종류 (파티 · 공격대 = PrivateParty · 디스코드 연결이면 DiscordParty · 무작위 던전 · 전장 = PublicParty)
+local function GroupType()
+	local T = Enum.ChatChannelType
+	if not T then return end
+	if IsInGroup(LE_PARTY_CATEGORY_HOME or 1) then
+		local disc = VC.GetActiveVoiceProviderID and Enum.VoiceProviderID
+			and select(2, pcall(VC.GetActiveVoiceProviderID)) == Enum.VoiceProviderID.Discord
+		return (disc and T.DiscordParty) or T.PrivateParty
+	elseif IsInGroup(LE_PARTY_CATEGORY_INSTANCE or 2) then
+		return T.PublicParty
+	end
+end
+
+local function GroupChannel()
+	local t = GroupType()
+	if not (t and VC.GetChannelForChannelType) then return nil, t end
+	local ok, ch = pcall(VC.GetChannelForChannelType, t)
+	return ok and ch or nil, t
+end
+
+local function OpenChannels()
+	if not ChannelFrame and C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, "Blizzard_Channels") end
+	if ToggleChannelFrame then pcall(ToggleChannelFrame) end
+end
+
+local function ToggleGroupVoice()
+	local ch, t = GroupChannel()
+	if not t then OpenChannels() return end
+	if ch and ch.channelID then
+		if ActiveID() == ch.channelID then pcall(VC.DeactivateChannel, ch.channelID)
+		else pcall(VC.ActivateChannel, ch.channelID) end
+		return
+	end
+	if not ChannelFrame and C_AddOns and C_AddOns.LoadAddOn then pcall(C_AddOns.LoadAddOn, "Blizzard_Channels") end
+	M.voicePending = true
+	if ChannelFrame and ChannelFrame.TryJoinVoiceChannelByType then
+		pcall(ChannelFrame.TryJoinVoiceChannelByType, ChannelFrame, t, true)
+	elseif VC.RequestJoinChannelByChannelType then
+		pcall(VC.RequestJoinChannelByChannelType, t, true)
+	end
+	M:PaintVoice()
+end
+
+local function VoiceButton(parent, onClick)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(20, 20)
+	b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+	b.bg = b:CreateTexture(nil, "BACKGROUND")
+	b.bg:SetTexture(Ink.tex.disc)
+	b.bg:SetAllPoints()
+	b.bg:SetVertexColor(1, 1, 1, 0)
+	b.glow = b:CreateTexture(nil, "BACKGROUND", nil, -1)
+	b.glow:SetTexture(Ink.tex.glow)
+	b.glow:SetPoint("TOPLEFT", -8, 8)
+	b.glow:SetPoint("BOTTOMRIGHT", 8, -8)
+	b.glow:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0)
+	b.i = b:CreateTexture(nil, "ARTWORK")
+	b.i:SetSize(15, 15)
+	b.i:SetPoint("CENTER")
+	b:SetScript("OnClick", onClick)
+	b:SetScript("OnEnter", function(self)
+		self.hover = true
+		self.bg:SetVertexColor(1, 1, 1, 0.08)
+		M:PaintVoice()
+		if self.Tip then
+			GameTooltip:SetOwner(self, "ANCHOR_TOPRIGHT")
+			self:Tip(GameTooltip)
+			GameTooltip:Show()
+		end
+	end)
+	b:SetScript("OnLeave", function(self)
+		self.hover = nil
+		self.bg:SetVertexColor(1, 1, 1, 0)
+		M:PaintVoice()
+		GameTooltip:Hide()
+	end)
+	return b
+end
+
+local function SetIcon(b, atlas, col, alpha)
+	local ok = atlas and pcall(b.i.SetAtlas, b.i, atlas)
+	if not ok then b.i:SetTexture(Ink.icon("Group")) end
+	b.i:SetDesaturated(true)
+	b.i:SetVertexColor(col[1], col[2], col[3])
+	b:SetAlpha(alpha)
+end
+
+function M:PaintVoice()
+	local v = self.voice
+	if not v then return end
+	local usable = Ink.db.chatVoice ~= false and VoiceUsable()
+	v:SetShown(usable)
+	if not usable then return end
+	local active = ActiveID()
+	local ch, t = GroupChannel()
+	local inGroupVoice = ch and ch.channelID and active == ch.channelID
+	if active then M.voicePending = nil end
+	-- 헤드셋: 음성 중 = 초록 · 그룹이 있고 음성 밖 = 노랑 (들어갈 수 있음) · 그 밖 = 회색
+	local h = v.head
+	local col = C.soft
+	if active then col = { 0.44, 0.83, 0.6 } elseif t then col = C.accent end
+	local alpha = (h.hover or active or t) and 1 or 0.45
+	if M.voicePending and not active then alpha = 0.6 end
+	SetIcon(h, active and "chatframe-button-icon-headset" or "chatframe-button-icon-voicechat", h.hover and C.text or col, alpha)
+	h.glow:SetVertexColor(col[1], col[2], col[3], (t and not active) and 0.18 or 0)
+	-- 마이크 · 스피커: 음성 중일 때만
+	local muted = select(2, pcall(VC.IsMuted)) == true
+	local deaf = select(2, pcall(VC.IsDeafened)) == true
+	local silenced = VC.IsSilenced and select(2, pcall(VC.IsSilenced)) == true
+	v.mic:SetShown(active and true or false)
+	v.spk:SetShown(active and true or false)
+	if active then
+		local mc = (muted or silenced) and RED or (v.mic.hover and C.text or C.soft)
+		SetIcon(v.mic, (muted or silenced) and "chatframe-button-icon-mic-off" or "chatframe-button-icon-mic-on", mc, 1)
+		v.mic.glow:SetVertexColor(0.44, 0.83, 0.6, (M.speaking and not muted) and 0.35 or 0)
+		local sc = deaf and RED or (v.spk.hover and C.text or C.soft)
+		SetIcon(v.spk, deaf and "chatframe-button-icon-speaker-off" or "chatframe-button-icon-speaker-on", sc, 1)
+	end
+	v.inGroupVoice = inGroupVoice
+end
+
+function M:BuildVoice()
+	local cf = _G.ChatFrame1
+	if not cf or self.voice or not VC then return end
+	local v = CreateFrame("Frame", "FOAChatVoice", UIParent)
+	v:SetSize(64, 20)
+	v:SetFrameStrata("MEDIUM")
+	v:SetFrameLevel((cf:GetFrameLevel() or 1) + 20)
+	if self.gear then
+		v:SetPoint("RIGHT", self.gear, "LEFT", -2, 0)
+	else
+		v:SetPoint("TOPRIGHT", cf, "TOPRIGHT", 6, 26)
+	end
+	self.voice = v
+	v.head = VoiceButton(v, function(_, button)
+		if button == "RightButton" then OpenChannels() else ToggleGroupVoice() end
+	end)
+	v.head:SetPoint("RIGHT", 0, 0)
+	function v.head:Tip(tt)
+		local active = ActiveID()
+		local ch, t = GroupChannel()
+		tt:AddLine("음성 대화", 1, 1, 1)
+		if active and ch and ch.channelID == active then
+			tt:AddLine((IsInRaid() and "공격대" or "파티") .. " 음성에 들어가 있어요", 0.44, 0.83, 0.6)
+		elseif active then
+			tt:AddLine("음성 채널에 들어가 있어요", 0.44, 0.83, 0.6)
+		elseif M.voicePending then
+			tt:AddLine("들어가는 중…", 0.89, 0.75, 0.48)
+		elseif t then
+			tt:AddLine((IsInRaid() and "공격대" or "파티") .. " 음성에 들어갈 수 있어요", 0.89, 0.75, 0.48)
+		else
+			tt:AddLine("그룹에 들어가면 파티 · 공격대 음성에 바로 들어갈 수 있어요", 0.7, 0.72, 0.75, true)
+		end
+		tt:AddLine(" ")
+		if t then
+			tt:AddLine((ch and ch.channelID == active) and "클릭: 음성에서 나가기" or "클릭: 그룹 음성 들어가기", 0.7, 0.72, 0.75)
+		else
+			tt:AddLine("클릭: 대화 채널 · 음성 창", 0.7, 0.72, 0.75)
+		end
+		tt:AddLine("오른쪽 클릭: 대화 채널 · 음성 설정", 0.7, 0.72, 0.75)
+	end
+	v.spk = VoiceButton(v, function()
+		if VoiceChat_ToggleDeafenedFromUserAction then pcall(VoiceChat_ToggleDeafenedFromUserAction) else pcall(VC.ToggleDeafened) end
+	end)
+	v.spk:SetPoint("RIGHT", v.head, "LEFT", -1, 0)
+	function v.spk:Tip(tt)
+		local deaf = select(2, pcall(VC.IsDeafened)) == true
+		tt:AddLine(deaf and "소리 꺼짐" or "소리 켜짐", 1, 1, 1)
+		tt:AddLine(deaf and "클릭: 다른 사람 목소리 다시 듣기" or "클릭: 다른 사람 목소리 끄기", 0.7, 0.72, 0.75)
+	end
+	v.mic = VoiceButton(v, function()
+		if VoiceChat_ToggleMutedFromUserAction then pcall(VoiceChat_ToggleMutedFromUserAction) else pcall(VC.ToggleMuted) end
+	end)
+	v.mic:SetPoint("RIGHT", v.spk, "LEFT", -1, 0)
+	function v.mic:Tip(tt)
+		local muted = select(2, pcall(VC.IsMuted)) == true
+		local silenced = VC.IsSilenced and select(2, pcall(VC.IsSilenced)) == true
+		tt:AddLine(silenced and "마이크 막힘 (방장이 막음)" or (muted and "마이크 꺼짐" or "마이크 켜짐"), 1, 1, 1)
+		tt:AddLine(muted and "클릭: 마이크 켜기" or "클릭: 마이크 끄기", 0.7, 0.72, 0.75)
+	end
+	v:SetScript("OnEvent", function(_, event, ...)
+		if event == "VOICE_CHAT_CHANNEL_MEMBER_ACTIVE_STATE_CHANGED" then
+			local memberID, channelID, isActive = ...
+			local okL, me = pcall(VC.GetLocalPlayerMemberID, channelID)
+			if okL and me and me == memberID then M.speaking = isActive and true or nil end
+		elseif event == "VOICE_CHAT_PENDING_CHANNEL_JOIN_STATE" then
+			local _, _, _, pending = ...
+			M.voicePending = pending and true or nil
+		elseif event == "VOICE_CHAT_LOGOUT" or event == "VOICE_CHAT_ERROR" then
+			M.voicePending, M.speaking = nil, nil
+		end
+		M:PaintVoice()
+	end)
+	for _, ev in ipairs({ "VOICE_CHAT_LOGIN", "VOICE_CHAT_LOGOUT", "VOICE_CHAT_CHANNEL_JOINED", "VOICE_CHAT_CHANNEL_REMOVED",
+		"VOICE_CHAT_CHANNEL_ACTIVATED", "VOICE_CHAT_CHANNEL_DEACTIVATED", "VOICE_CHAT_MUTED_CHANGED", "VOICE_CHAT_DEAFENED_CHANGED",
+		"VOICE_CHAT_SILENCED_CHANGED", "VOICE_CHAT_PENDING_CHANNEL_JOIN_STATE", "VOICE_CHAT_ERROR",
+		"VOICE_CHAT_CHANNEL_MEMBER_ACTIVE_STATE_CHANGED", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+		pcall(v.RegisterEvent, v, ev)
+	end
+	self:PaintVoice()
+end
+
 function M:Init()
-	if Ink.db.chatFontGear == false then return end
+	local function build()
+		if Ink.db.chatFontGear ~= false then pcall(M.BuildGear, M) end
+		pcall(M.BuildVoice, M)
+	end
 	local e = CreateFrame("Frame")
 	e:RegisterEvent("PLAYER_LOGIN")
-	e:SetScript("OnEvent", function() C_Timer.After(1, function() pcall(M.BuildGear, M) end) end)
-	if IsLoggedIn and IsLoggedIn() then C_Timer.After(1, function() pcall(M.BuildGear, M) end) end
+	e:SetScript("OnEvent", function() C_Timer.After(1, build) end)
+	if IsLoggedIn and IsLoggedIn() then C_Timer.After(1, build) end
 end

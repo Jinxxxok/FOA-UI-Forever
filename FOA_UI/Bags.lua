@@ -28,10 +28,13 @@ local CATS = {
 }
 local TABS = { { key = "all", name = "전체" } }
 for _, c in ipairs(CATS) do TABS[#TABS + 1] = c end
-TABS[#TABS + 1] = { key = "rbag", name = "재료 가방" }   -- 재료 가방을 낀 때만 보인다
+TABS[#TABS + 1] = { key = "keys", name = "열쇠" }        -- 열쇠고리 (포에버는 열쇠가 가방과 따로 들어간다)
+TABS[#TABS + 1] = { key = "rbag", name = "재료 가방" }   -- 재료 가방을 낀 때만 보인다 (맨 끝 · 숨어도 다른 탭 자리가 안 비게)
 
 local IC = Enum.ItemClass or {}
 local REAGENT_BAG = Enum.BagIndex and Enum.BagIndex.ReagentBag or 5
+local KEYRING = (Enum.BagIndex and Enum.BagIndex.Keyring) or KEYRING_CONTAINER or -2
+local FOREVER = (function() local b = select(4, GetBuildInfo()) or 0 return b >= 16001 and b < 20000 end)()
 local NUM_BAGS = NUM_BAG_SLOTS or 4
 
 local function BagList()
@@ -955,7 +958,140 @@ local function Gather()
 	end
 	for _, list in pairs(byCat) do table.sort(list, SortItems) end
 	table.sort(rbag.items, SortItems)
-	return byCat, firstFree, free, total, rbag
+	-- 열쇠고리: 따로 모은다 (열쇠 탭)
+	local keys = { items = {}, total = 0 }
+	local okK, kn = pcall(C_Container.GetContainerNumSlots, KEYRING)
+	kn = okK and tonumber(plain(kn)) or 0
+	keys.total = kn
+	for slot = 1, kn do
+		local info = C_Container.GetContainerItemInfo(KEYRING, slot)
+		if info and info.itemID then
+			keys.items[#keys.items + 1] = { bag = KEYRING, slot = slot, itemID = info.itemID, quality = Quality(info),
+				count = info.stackCount or 1, cat = "keys", subOrder = 0, subName = "" }
+		end
+	end
+	table.sort(keys.items, SortItems)
+	return byCat, firstFree, free, total, rbag, keys
+end
+
+-------------------------------------------------------------------------------
+-- 열쇠 탭: 열쇠고리 칸 + 주요 던전 열쇠 (가졌는지 · 여는 곳 · 마우스를 올리면 얻는 곳)
+--  얻는 곳은 FOA 던전 전리품(ForeverLoot) · 던전 퀘스트 · 퀘스트 보상 자료에서 찾는다
+-------------------------------------------------------------------------------
+local KEY_LIST = {
+	{ 6893, "놈리건 뒷문" },
+	{ 7146, "붉은십자군 수도원 무기고 · 대성당" },
+	{ 5396, "이글거리는 협곡 문" },
+	{ 11000, "검은바위 나락 안쪽 문" },
+	{ 11140, "검은바위 나락 감옥 문" },
+	{ 12382, "스트라솔름 옆문" },
+	{ 13704, "스칼로맨스 문" },
+	{ 18249, "혈투의 전장 문 · 상자" },
+}
+M.KEY_LIST = KEY_LIST
+local KEY_ROW = 30
+
+local function FacOK(qfac)
+	local fac = UnitFactionGroup("player")
+	local n = fac == "Horde" and 1 or (fac == "Alliance" and 2 or 0)
+	return qfac == 0 or qfac == n
+end
+
+-- 얻는 곳: 던전 드랍 → 던전 퀘스트 보상 → 퀘스트 보상
+local function KeySourceTip(id, tt)
+	local D = Ink.modules.Dungeon
+	local drop = D and D.DropSource and D:DropSource(id)
+	if drop then
+		tt:AddLine(" ")
+		tt:AddLine("|cffFFF468FOA|r  던전 드랍", 1, 1, 1)
+		tt:AddLine(drop, 0.96, 0.95, 0.9, true)
+		return true
+	end
+	if not (D and D.QuestRewardTooltip) then return end
+	for inst, list in pairs(ns.DUNGEON_QUESTS or {}) do
+		for _, q in ipairs(list) do
+			if FacOK(q[3] or 0) then
+				for _, rid in ipairs(q[9] or {}) do
+					if rid == id then
+						pcall(D.QuestRewardTooltip, D, { id = id, quest = q[1], qlvl = q[2] or 0, qmap = q[4], qx = q[5], qy = q[6],
+							qnpc = q[7], dq = inst, qkind = q[14], qitem = q[13], qdrop = q[11], qturn = q[15] }, tt)
+						return true
+					end
+				end
+			end
+		end
+	end
+	for _, e in ipairs(ns.FOREVER_QREWARDS or {}) do
+		if e[1] == id and FacOK(e[4] or 0) then
+			pcall(D.QuestRewardTooltip, D, { id = id, quest = e[2], qlvl = e[3], qmap = e[5], qx = e[6], qy = e[7], qnpc = e[8] }, tt)
+			return true
+		end
+	end
+end
+M.KeySourceTip = KeySourceTip
+
+local function KeyRow(f, i)
+	f.keyRows = f.keyRows or {}
+	local r = f.keyRows[i]
+	if r then return r end
+	r = CreateFrame("Frame", nil, f.content)
+	r:SetSize(WIDTH - PAD * 2, KEY_ROW)
+	r:EnableMouse(true)
+	r.hl = r:CreateTexture(nil, "BACKGROUND")
+	r.hl:SetAllPoints()
+	r.hl:SetColorTexture(1, 1, 1, 0)
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetSize(22, 22)
+	r.icon:SetPoint("LEFT", 2, 0)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = Ink:Text(r, F.semi, 12, C.text, "LEFT")
+	r.name:SetPoint("LEFT", r.icon, "RIGHT", 8, 5)
+	r.where = Ink:Text(r, F.sans, 10, C.muted, "LEFT")
+	r.where:SetPoint("LEFT", r.icon, "RIGHT", 8, -7)
+	r.state = Ink:Text(r, F.semi, 11, C.dim, "RIGHT")
+	r.state:SetPoint("RIGHT", -4, 0)
+	r:SetScript("OnEnter", function(self)
+		self.hl:SetColorTexture(1, 1, 1, 0.04)
+		if not self.itemID then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		GameTooltip:SetItemByID(self.itemID)
+		if not KeySourceTip(self.itemID, GameTooltip) then
+			GameTooltip:AddLine(" ")
+			GameTooltip:AddLine("얻는 곳은 FOA 자료에 아직 없어요", 0.56, 0.58, 0.61)
+		end
+		GameTooltip:Show()
+	end)
+	r:SetScript("OnLeave", function(self)
+		self.hl:SetColorTexture(1, 1, 1, 0)
+		GameTooltip:Hide()
+	end)
+	f.keyRows[i] = r
+	return r
+end
+
+local function PaintKeyRow(r, id, where, have)
+	r.itemID = id
+	local name = C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)
+	if not name and C_Item.RequestLoadItemDataByID then
+		C_Item.RequestLoadItemDataByID(id)
+		M.missingQ = true    -- 정보가 오면 다시 그린다
+	end
+	local icon = C_Item.GetItemIconByID and C_Item.GetItemIconByID(id) or select(5, C_Item.GetItemInfoInstant(id))
+	r.icon:SetTexture(icon or 134400)
+	r.icon:SetDesaturated(not have)
+	r.icon:SetAlpha(have and 1 or 0.55)
+	r.name:SetText(name or "불러오는 중…")
+	local nc = have and C.text or C.soft
+	r.name:SetTextColor(nc[1], nc[2], nc[3])
+	r.where:SetText(where)
+	if have then
+		r.state:SetText("있음")
+		r.state:SetTextColor(0.44, 0.83, 0.6)
+	else
+		r.state:SetText("없음")
+		r.state:SetTextColor(C.dim[1], C.dim[2], C.dim[3])
+	end
+	r:Show()
 end
 
 function M:Layout()
@@ -967,7 +1103,7 @@ function M:Layout()
 		return
 	end
 	self.dirty = nil
-	local byCat, firstFree, free, total, rbag = Gather()
+	local byCat, firstFree, free, total, rbag, keys = Gather()
 	-- 재료 가방 탭: 가방을 낀 때만 · 빼면 전체로
 	local hasR = rbag.total > 0
 	for _, chip in ipairs(f.tabs) do if chip.key == "rbag" then chip:SetShown(hasR) end end
@@ -975,6 +1111,14 @@ function M:Layout()
 		self.tab = "all"; Ink.db.bagTab = "all"
 		for _, chip in ipairs(f.tabs) do chip:SetOn(chip.key == "all") end
 	end
+	-- 열쇠 탭: 포에버(열쇠고리가 있는 클라이언트)에서만
+	local hasK = FOREVER or keys.total > 0
+	for _, chip in ipairs(f.tabs) do if chip.key == "keys" then chip:SetShown(hasK) end end
+	if not hasK and self.tab == "keys" then
+		self.tab = "all"; Ink.db.bagTab = "all"
+		for _, chip in ipairs(f.tabs) do chip:SetOn(chip.key == "all") end
+	end
+	local keyTab = self.tab == "keys"
 
 	-- 칸 모으기 (부족하면 만든다 - 전투 밖에서만)
 	for _, h in ipairs(active) do h:Hide(); h.bag = nil end
@@ -1056,6 +1200,60 @@ function M:Layout()
 		for _, it in ipairs(rbag.empty) do i = i + 1; place(it, i, "rbag") end
 		y = y - math.ceil(i / COLS) * stride - 8
 	end
+	-- 열쇠 탭: 열쇠고리 칸 → 주요 던전 열쇠 목록
+	local keyUsed = 0
+	if keyTab then
+		local own = {}
+		for _, it in ipairs(keys.items) do own[it.itemID] = true end
+		secUsed = secUsed + 1
+		local s = Section(f, secUsed)
+		s:ClearAllPoints()
+		s:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, y)
+		s.name:SetText("열쇠고리")
+		s.name:SetTextColor(C.gold[1], C.gold[2], C.gold[3])
+		s.count:SetText(keys.total > 0 and (#keys.items .. " / " .. keys.total) or #keys.items)
+		s:Show()
+		y = y - SEC_H
+		local i = 0
+		for _, it in ipairs(keys.items) do i = i + 1; place(it, i, "keys") end
+		if i > 0 then
+			y = y - math.ceil(i / COLS) * stride - 8
+		else
+			if not f.keyEmpty then
+				f.keyEmpty = Ink:Text(f.content, F.sans, 11, C.dim, "LEFT")
+			end
+			f.keyEmpty:ClearAllPoints()
+			f.keyEmpty:SetPoint("TOPLEFT", f.content, "TOPLEFT", 2, y - 2)
+			f.keyEmpty:SetText("열쇠고리가 비어 있어요")
+			y = y - 24
+		end
+		if f.keyEmpty then f.keyEmpty:SetShown(i == 0) end
+		secUsed = secUsed + 1
+		s = Section(f, secUsed)
+		s:ClearAllPoints()
+		s:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, y - 4)
+		s.name:SetText("주요 던전 열쇠")
+		s.name:SetTextColor(C.soft[1], C.soft[2], C.soft[3])
+		local haveN = 0
+		y = y - SEC_H - 4
+		for _, k in ipairs(KEY_LIST) do
+			local id = k[1]
+			local have = own[id] or ((C_Item.GetItemCount and (tonumber(plain(C_Item.GetItemCount(id, true))) or 0) or 0) > 0)
+			if have then haveN = haveN + 1 end
+			keyUsed = keyUsed + 1
+			local r = KeyRow(f, keyUsed)
+			r:ClearAllPoints()
+			r:SetPoint("TOPLEFT", f.content, "TOPLEFT", 0, y)
+			PaintKeyRow(r, id, k[2], have)
+			y = y - KEY_ROW
+		end
+		s.count:SetText(haveN .. " / " .. #KEY_LIST)
+		s:Show()
+		y = y - 8
+	elseif f.keyEmpty then
+		f.keyEmpty:Hide()
+	end
+	for i = keyUsed + 1, #(f.keyRows or {}) do f.keyRows[i]:Hide() end
 	for i = secUsed + 1, #f.sections do f.sections[i]:Hide() end
 	for i = subUsed + 1, #f.subs do f.subs[i]:Hide() end
 
