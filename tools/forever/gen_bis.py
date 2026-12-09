@@ -124,6 +124,52 @@ for line in open(src_dir + '/cons.txt', encoding='utf-8'):
     t, n = ref.split('=')
     for k in keys: specs[k][kind].append((slot, t, int(n)))
 
+# 마법부여: wowf.io 전문화별 추천 (wowf_ench.txt · 포에버 새 마부 포함) 이 있는 칸은 그것으로 바꾸고,
+#  wowf 에 없는 칸(머리 · 어깨 등)은 공략(cons.txt) 것을 남긴다 · 칸 순서는 캐릭터 창 순서
+#  ench[주문] = { s = 칸, fx = 효과(GearAdvisor 점수용 · 특수 효과는 비움), t = 효과 글, pm = 비싼 재료 아이템 }
+WSLOT = {'neck': 'Neck', 'back': 'Back', 'chest': 'Chest', 'wrist': 'Wrist', 'hands': 'Hands', 'legs': 'Legs',
+         'feet': 'Feet', 'weapon': 'Main Hand', 'off-hand': 'Off Hand', 'ranged': 'Ranged'}
+WKEY = {'rogue/assassination': 'ROGUE:assassination', 'rogue/combat': 'ROGUE:combat', 'rogue/subtlety': 'ROGUE:subtlety',
+        'warrior/arms': 'WARRIOR:arms', 'warrior/fury': 'WARRIOR:fury', 'warrior/protection': 'WARRIOR:prot',
+        'paladin/holy': 'PALADIN:holy', 'paladin/protection': 'PALADIN:prot', 'paladin/retribution': 'PALADIN:ret',
+        'hunter/beast-mastery': 'HUNTER:bm', 'hunter/marksmanship': 'HUNTER:mm', 'hunter/survival': 'HUNTER:sv',
+        'priest/discipline': 'PRIEST:disc', 'priest/holy': 'PRIEST:holy', 'priest/shadow': 'PRIEST:shadow',
+        'shaman/elemental': 'SHAMAN:ele', 'shaman/enhancement': 'SHAMAN:enh', 'shaman/restoration': 'SHAMAN:resto',
+        'mage/arcane': 'MAGE:arcane', 'mage/fire': 'MAGE:fire', 'mage/frost': 'MAGE:frost',
+        'warlock/affliction': 'WARLOCK:aff', 'warlock/demonology': 'WARLOCK:demo', 'warlock/destruction': 'WARLOCK:destro',
+        'druid/balance': 'DRUID:balance', 'druid/feral-dps': 'DRUID:feral', 'druid/feral-tank': 'DRUID:guardian',
+        'druid/restoration': 'DRUID:resto'}
+SLOT_ORDER = ['Head', 'Neck', 'Shoulder', 'Back', 'Chest', 'Wrist', 'Hands', 'Legs', 'Feet', 'Main Hand', 'Off Hand', 'Ranged']
+STAT = {3: 'agi', 4: 'str', 5: 'int', 6: 'spi', 7: 'sta', 12: 'def', 38: 'ap', 41: 'heal', 42: 'sdmg', 45: 'sp', 50: 'armor'}
+# 숫자 능력치가 아닌 효과 (GearAdvisor EnchValue 키) · 없으면 점수 비교 안 함 (사이트 추천으로만 고른다)
+FX_SPECIAL = {20034: {'crusader': 1}, 13898: {'fiery': 1}, 13948: {'hastep': 1}, 20030: {'wdmg': 9},
+              1213622: {'school': 20, 'sch': 'holy'}, 1213626: {'school': 20, 'sch': 'arcane'},
+              1248645: {'school': 20, 'sch': 'nature'}, 13689: {'blockp': 2}, 1307050: {'crit': 2}}
+ench, wdef = {}, {}
+we = src_dir + '/wowf_ench.txt'
+if os.path.exists(we):
+    for line in open(we, encoding='utf-8'):
+        line = line.rstrip('\n')
+        if not line or line.startswith('#'): continue
+        p = line.split('|')
+        if p[0] == 'E':
+            sid, slots, stats, text, pm = int(p[1]), p[2], p[3], p[4], p[5]
+            fx = dict(FX_SPECIAL.get(sid, {}))
+            if not fx:
+                for pair in filter(None, stats.split(',')):
+                    a, b = pair.split(':')
+                    if int(a) in STAT: fx[STAT[int(a)]] = int(b)
+            ench[sid] = (slots, fx, text, int(pm) if pm else 0)
+        elif p[0] == 'D':
+            wdef[WKEY[p[1]]] = [(WSLOT[s], int(i)) for s, i in (x.split('=') for x in p[2].split(','))]
+for key, lst in wdef.items():
+    d = specs.setdefault(key, {'pre': [], 'alt': [], 'stats': '', 'E': [], 'C': []})
+    covered = {s for s, _ in lst}
+    keep = [(s, t, n, 0) for s, t, n in d['E'] if s not in covered]
+    new = keep + [(s, 'spell', i, 1) for s, i in lst]
+    d['E'] = sorted(new, key=lambda e: SLOT_ORDER.index(e[0]) if e[0] in SLOT_ORDER else 99)
+    d['esrc'] = 'wowf.io 12/09'
+
 # 획득처 글 → 번호 표시 (게임 언어 이름)
 FACTIONS = [('Theramore Expeditionary Force', 2799), ('Darkspear Raiders', 2798), ('The Watchers', 2819),
             ('Silverwing Sentinels', 890), ('Warsong Outriders', 889), ('Stormpike Guard', 730), ('Frostwolf Clan', 729),
@@ -172,11 +218,12 @@ L = ['-- FOA UI · 포에버 BIS · 준비물 (자동 생성 · tools/forever/ge
      '--  (예전: MythicSim 포에버 시뮬 BIS 2026-11-22 · wowforever.be — 자료 파일은 tools/forever 에 남겨 둠)',
      '--       Method WoW Forever 공략 (2026-11-04 · 신성 · 보호 성기사 · 회복 드루이드 · 마부 · 소모품 / 11-24 전사 준비물)',
      '--       Wowhead 포에버 공략 (2026-11 · 마법사 · 징벌 성기사 · 조화 드루이드 · 정기 주술사 준비물 · 능력치 순서)',
+     '-- 마법부여: wowf.io 전문화별 추천 (2026-12-09 · 포에버 새 마부 · 목 · 다리 · 보조장비 포함) · wowf 에 없는 칸(머리 · 어깨 …)은 공략 것 · en 넷째 값 1 = wowf',
      '--       공략에 60 추천이 아직 없는 전문화(고양 · 복원 주술사 · 신성 사제 · 야성)는 같은 역할 공략 기준 (psrc 에 적음)',
      '--  아이템 번호는 각 사이트의 와우헤드 포에버 링크 · 포에버 아이템 자료(QuestieDB · ATT)와 이름 대조함',
      '--  획득처의 {n:번호|영어} NPC · {q:…} 퀘스트 · {f:…} 평판 = 게임에서 그 언어 이름으로 (번호: QuestieDB GPL-3.0 포에버 합본 · ATT 평판 목록)',
      '-- nm = 게임이 정보를 아직 안 준 아이템의 한글 이름 (wowf.io · "불러오는 중…" 대신)',
-     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 · co = 소모품 · psrc = 준비물 출처(없으면 Method)',
+     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · ench = 마부 목록',
      '-- PvP: Skill Capped WoW Forever PvP 장비 공략 (2026-11-19 · 공격대 전 예측 세트) · 진영 짝 · 프리미어 PvP 진영 (AllTheThings MIT)',
      'local _, ns = ...', 'ns.BIS_FOREVER = {', '\tsrc = "Method 공략",', '\tspecs = {']
 for key in sorted(specs):
@@ -204,10 +251,11 @@ for key in sorted(specs):
     gs = ', '.join(f'[{k}] = {v}' for k, v in sorted(g.items()))
     als = ', '.join(f'{{ {a}, {b} }}' for a, b in alt)
     ss = ', '.join(f'[{k}] = "{esc(tokenize(v))}"' for k, v in srcs.items())
-    en = ', '.join(f'{{ "{esc(s)}", "{t}", {n} }}' for s, t, n in d['E'])
+    en = ', '.join(f'{{ "{esc(e[0])}", "{e[1]}", {e[2]}' + (', 1' if len(e) > 3 and e[3] else '') + ' }' for e in d['E'])
     co = ', '.join(f'{{ "{esc(s)}", {n} }}' for s, t, n in d['C'])
     fr = d.get('from') or ('Method 공략' if g else '')
     ps = f', psrc = "{esc(d["psrc"])}"' if d.get('psrc') else ''
+    if d.get('esrc'): ps += f', esrc = "{esc(d["esrc"])}"'
     if d.get('wgh'): ps += ', gh = { ' + ', '.join(f'[{k}] = {v}' for k, v in sorted(d['wgh'].items())) + ' }'
     L.append(f'\t\t["{key}"] = {{ from = "{esc(fr)}", stats = "{esc(d["stats"])}"{ps}, g = {{ {gs} }}, alt = {{ {als} }}, src = {{ {ss} }}, en = {{ {en} }}, co = {{ {co} }} }},')
 L.append('\t},')
@@ -295,6 +343,15 @@ if os.path.exists(wn):
         for part in line.split('|'):
             a, b = part.split('=', 1); nm[int(a)] = b
 L.append('\tnm = { ' + ', '.join(f'[{k}] = "{esc(v)}"' for k, v in sorted(nm.items())) + ' },')
+# 마법부여 목록 (wowf.io · 포에버 새 마부 포함) · s = 칸(wowf: neck back chest wrist hands legs feet weapon two-hand held shield ranged)
+def luafx(fx):
+    if not fx: return '{}'
+    return '{ ' + ', '.join((f'{k} = "{v}"' if isinstance(v, str) else f'{k} = {v}') for k, v in sorted(fx.items())) + ' }'
+if ench:
+    L.append('\tench = {')
+    for sid, (sl, fx, text, pm) in sorted(ench.items()):
+        L.append(f'\t\t[{sid}] = {{ s = "{sl}", fx = {luafx(fx)}, t = "{esc(text)}"' + (f', pm = {pm}' if pm else '') + ' },')
+    L.append('\t},')
 L += ['}', '']
 open(out, 'w', encoding='utf-8').write('\n'.join(L))
 print(len(pv), 'pvp specs', len(pair), 'pairs', len(fac), 'faction items')

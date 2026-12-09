@@ -6206,7 +6206,8 @@ function M:BuildPrep(p)
 	for i = 1, 6 do f.gems[i] = Line(4, 18 + #PREP_CONS * 32 + 26 + (i - 1) * 32, half - 8) end
 	f.h3 = Header("마법부여", 0, half + 8)
 	f.ench = {}
-	for i = 1, 10 do f.ench[i] = Line(half + 8, 18 + (i - 1) * 32, half - 8) end
+	-- 포에버는 목걸이 · 다리 · 보조장비 마부까지 있어서 칸이 11개까지 (왼쪽 소모품 · 보석 열과 높이가 비슷)
+	for i = 1, 12 do f.ench[i] = Line(half + 8, 18 + (i - 1) * 32, half - 8) end
 	f.hint = Ink:Text(f, F.sans, 10, C.dim, "LEFT")
 	f.hint:SetPoint("BOTTOMLEFT", 4, 4)
 	f.hint:SetWidth(BP_W - 40)
@@ -6295,7 +6296,10 @@ local function KoStats(s)
 	return s
 end
 
--- 포에버 준비물: 소모품 · 마법부여 (공략 이름 그대로, 게임 언어로)
+-- 포에버 준비물: 소모품 · 마법부여 (공략 이름 그대로, 게임 언어로 · 마부는 wowf.io 전문화 추천 + 공략)
+-- (Dungeon.lua 는 지역 변수 200개 한도에 닿아서 M 에 둔다)
+M.PREP_SLOT_INV = { Head = 1, Neck = 2, Shoulder = 3, Back = 15, Chest = 5, Wrist = 9, Hands = 10, Legs = 7, Feet = 8,
+	["Main Hand"] = 16, ["Off Hand"] = 17, Ranged = 18 }
 function M:PaintPrepForever(f, fo)
 	f.h1:SetText("소모품")
 	f.h3:SetText("마법부여")
@@ -6315,7 +6319,7 @@ function M:PaintPrepForever(f, fo)
 		end
 	end
 	if n == 0 then SetLine(rows[1], nil, "소모품", "자료 준비 중") end
-	local e = 0
+	local e, eDone = 0, 0
 	for _, en in ipairs(fo.en or {}) do
 		e = e + 1
 		local r = f.ench[e]
@@ -6324,18 +6328,33 @@ function M:PaintPrepForever(f, fo)
 			if kind == "item" then
 				SetLine(r, id, SLOT_KO[slot] or slot)
 			else
+				-- wowf.io 마부는 효과 글("민첩성 +9")로 · 게임 주문 이름(제조법)은 마우스를 올리면 툴팁에
 				local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+				local fx = ns.GearEnchLabel and ns.GearEnchLabel(id)
 				local icon = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id))
-				SetLine(r, nil, SLOT_KO[slot] or slot, name or "불러오는 중…")
-				if not name then self.prepMissing = true end
+				SetLine(r, nil, SLOT_KO[slot] or slot, fx or name or "불러오는 중…")
+				if not (fx or name) then self.prepMissing = true end
 				r.icon:Set(icon, 1, "")
 				r.spellID = id
+			end
+			-- 지금 발린 마부와 비교: 같으면 체크 · 다르면 "다름" · 없으면 "없음"
+			local inv = M.PREP_SLOT_INV[slot]
+			local st = inv and ns.GearEnchState and ns.GearEnchState(inv, kind, id)
+			if st == "ok" then
+				r.check:Show()
+				eDone = eDone + 1
+			elseif st == "diff" or st == "none" then
+				r.mark:SetText(st == "diff" and "다름" or "없음")
+				r.mark:SetTextColor(C.accent[1], C.accent[2], C.accent[3])
 			end
 		end
 	end
 	if e == 0 then SetLine(f.ench[1], nil, "마법부여", "자료 준비 중") end
 	local st = KoStats(fo.stats)
-	f.hint:SetText((st ~= "" and ("능력치: " .. st .. "\n") or "") .. "자료: " .. (fo.psrc or "Method 포에버 공략 (1.60.1)"))
+	f.hint:SetText((st ~= "" and ("능력치: " .. st .. "\n") or "")
+		.. (e > 0 and string.format("마법부여 %d / %d 적용 · ", eDone, e) or "")
+		.. "자료: " .. (fo.psrc or "Method 포에버 공략 (1.60.1)")
+		.. (fo.esrc and (" · 마법부여 " .. fo.esrc) or ""))
 end
 
 -------------------------------------------------------------------------------

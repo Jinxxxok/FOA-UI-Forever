@@ -108,7 +108,8 @@ ns.GearSlotRank = function(link)
 end
 
 -------------------------------------------------------------------------------
--- 추천 마법부여 (포에버 마법부여 목록 · 지금 전문화 가중치로 고른다)
+-- 추천 마법부여 · 클래식 제조법 목록 (포에버 목록에 없는 칸 · 가성비 · 숙련 정보)
+--  포에버 새 마부와 전문화 추천은 아래 "포에버 마법부여" (ForeverBIS.lua · wowf.io) 가 먼저
 --  { 영문 이름, 숙련, 효과 } · 효과 키: 능력치(str agi …) / all 모든 능력치 / wdmg 무기 공격력
 --  dodgep · hastep · blockp (1% 단위) / crusader 성전사 / school 속성 주문 피해
 -------------------------------------------------------------------------------
@@ -233,6 +234,81 @@ local function FxLabel(fx)
 	return table.concat(parts, " · "), short[1]
 end
 
+-------------------------------------------------------------------------------
+-- 포에버 마법부여 (ForeverBIS.lua: wowf.io 전문화별 추천 + 포에버 새 마부 목록 · 사이트에 없는 칸은 공략 것)
+--  포에버는 목걸이 · 다리 · 보조장비(손에 드는 것)에도 새 마부가 있고, 체력 · 주문력 + 방어도 같은 겹 효과가 많다
+-------------------------------------------------------------------------------
+local FO_SLOT = { [1] = "Head", [2] = "Neck", [3] = "Shoulder", [15] = "Back", [5] = "Chest", [9] = "Wrist", [10] = "Hands",
+	[7] = "Legs", [8] = "Feet", [16] = "Main Hand", [17] = "Off Hand", [18] = "Ranged" }
+local W_SLOT = { [2] = "neck", [15] = "back", [5] = "chest", [9] = "wrist", [10] = "hands", [7] = "legs", [8] = "feet" }
+
+local function FoData() return FOREVER and ns.BIS_FOREVER or nil end
+
+local function FoSpec()
+	local B = FoData()
+	local sc = ns.Score
+	if not (B and B.specs and sc) then return nil end
+	local ok, class, spec = pcall(sc.Spec, sc)
+	if not (ok and class and spec) then return nil end
+	return B.specs[class .. ":" .. spec]
+end
+
+-- 이 칸(지금 든 장비 종류)에 바를 수 있는 마부인지 · s = wowf 칸 이름 ("chest+feet+hands+legs" 처럼 여럿)
+local function Fits(s, inv, loc)
+	if type(s) ~= "string" then return false end
+	local has = {}
+	for part in s:gmatch("[^+]+") do has[part] = true end
+	if inv == 16 then
+		if has["two-hand"] and loc == "INVTYPE_2HWEAPON" then return true end
+		return has.weapon == true and loc ~= nil -- 한손 무기 마부는 양손 무기에도 된다
+	elseif inv == 17 then
+		if loc == "INVTYPE_SHIELD" then return has.shield == true end
+		if loc == "INVTYPE_HOLDABLE" then return has.held == true end
+		if loc == "INVTYPE_WEAPON" or loc == "INVTYPE_WEAPONOFFHAND" then return has.weapon == true end
+		return false
+	elseif inv == 18 then
+		return has.ranged == true and (loc == "INVTYPE_RANGED" or loc == "INVTYPE_RANGEDRIGHT")
+	end
+	local wn = W_SLOT[inv]
+	return wn ~= nil and has[wn] == true
+end
+
+local function FxKey(fx)
+	if not fx then return "" end
+	local t = {}
+	for k, v in pairs(fx) do t[#t + 1] = k .. "=" .. tostring(v) end
+	table.sort(t)
+	return table.concat(t, ",")
+end
+
+-- 주문 번호 → 추천 한 줄 { id, fx, label(효과 글), s(칸), pm(비싼 재료), name(게임 주문 이름), from }
+local function FoEntry(id, from)
+	local B = FoData()
+	local c = B and B.ench and B.ench[id]
+	local name = C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)
+	if not name and GetSpellInfo then name = GetSpellInfo(id) end
+	if c then
+		return { id = id, fx = (c.fx and next(c.fx)) and c.fx or nil, label = c.t, s = c.s, pm = c.pm, name = name, from = from }
+	end
+	return { id = id, name = name, from = from }
+end
+
+-- 지금 전문화가 이 칸에 추천받은 마부 (든 장비에 못 바르는 것이면 없음 → 점수로 고른다)
+local function FoDef(inv, loc)
+	local spec = FoSpec()
+	local slot = FO_SLOT[inv]
+	if not (spec and slot) then return nil end
+	for _, en in ipairs(spec.en or {}) do
+		if en[1] == slot then
+			if en[2] == "item" then return { item = en[3], from = "method" } end
+			local e = FoEntry(en[3], en[4] and "wowf" or "method")
+			if e.s and not Fits(e.s, inv, loc) then return nil end
+			return e
+		end
+	end
+	return nil
+end
+
 -- 칸의 마법부여 목록 (무기는 한손 · 양손, 보조장비는 방패 · 한손 무기)
 local function EnchList(inv)
 	local link = GetInventoryItemLink("player", inv)
@@ -263,46 +339,195 @@ local function WeaponSpeed(inv)
 end
 
 function M:Recommend(inv)
-	local list = EnchList(inv)
+	local link = GetInventoryItemLink("player", inv)
+	local loc = link and select(4, C_Item.GetItemInfoInstant(link))
+	if (inv == 16 or inv == 17 or inv == 18) and not link then return nil end
 	local sc = ns.Score
-	if not (list and sc) then return nil end
-	local ok, w = pcall(sc.Weights, sc)
-	if not ok or type(w) ~= "table" then return nil end
+	local w
+	if sc then
+		local ok, ww = pcall(sc.Weights, sc)
+		if ok and type(ww) == "table" then w = ww end
+	end
 	local speed = (inv == 16 or inv == 17) and WeaponSpeed(inv) or nil
 	local schools = MySchools()
-	local best, bestV, cheap, cheapV
-	for _, e in ipairs(list) do
-		local v = EnchValue(e[3], w, speed, schools)
-		if v > 0 then
-			if not bestV or v > bestV then best, bestV = e, v end
-			if e[2] <= BUDGET_SKILL and (not cheapV or v > cheapV) then cheap, cheapV = e, v end
+	-- 사냥꾼 근접 무기: 무기 공격력 · 성전사 · 불타는 무기는 쓸모없다 (가중치의 무기 공격력은 원거리 무기 것)
+	local hunterMelee = (inv == 16 or inv == 17) and select(2, UnitClass("player")) == "HUNTER"
+	local function Val(e)
+		if not (w and e and e.fx) then return nil end
+		if hunterMelee and (e.fx.wdmg or e.fx.crusader or e.fx.fiery) then return 0 end
+		return EnchValue(e.fx, w, speed, schools)
+	end
+	-- 후보: 포에버 마부 목록(wowf.io) + 클래식 제조법 (효과가 같으면 하나로 · 숙련은 클래식 것)
+	local cands, byKey = {}, {}
+	local B = FoData()
+	for id, c in pairs(B and B.ench or {}) do
+		if c.fx and next(c.fx) and Fits(c.s, inv, loc) then
+			local e = FoEntry(id, "list")
+			cands[#cands + 1] = e
+			byKey[FxKey(e.fx)] = e
 		end
 	end
+	local clist = EnchList(inv)
+	for _, ce in ipairs(clist or {}) do
+		local k = FxKey(ce[3])
+		-- 양손 무기 제조법(숙련)을 한손 무기 마부에 붙이지 않게
+		if byKey[k] and (clist ~= ENCH.twohand or (byKey[k].s or ""):find("two-hand", 1, true)) then
+			byKey[k].skill = byKey[k].skill or ce[2]
+		else
+			local e = { fx = ce[3], en = ce[1], skill = ce[2], from = "classic" }
+			cands[#cands + 1] = e
+			byKey[k] = e
+		end
+	end
+	local best, bestV, cheap, cheapV
+	for _, e in ipairs(cands) do
+		local v = Val(e)
+		if v and v > 0 then
+			if not bestV or v > bestV then best, bestV = e, v end
+			if e.skill and e.skill <= BUDGET_SKILL and not e.pm and (not cheapV or v > cheapV) then cheap, cheapV = e, v end
+		end
+	end
+	-- 전문화 추천 (wowf.io · 없는 칸은 공략)
+	local def = FoDef(inv, loc)
+	if def then
+		if def.fx then
+			local dk = FxKey(def.fx)
+			if byKey[dk] then def.skill = def.skill or byKey[dk].skill end
+			local dv = Val(def)
+			-- 사이트 추천은 비싼 재료(넥서스 수정 등) 없는 조합이라, 비싼 재료로 더 센 마부가 있으면 같이 알린다
+			--  같은 능력치(민첩 +10 → +15)를 먼저 · 없으면 점수가 가장 높은 것 (비싼 재료가 아닌 다른 마부는 사이트 추천을 믿는다)
+			local function Keys(fx) local t = {} for k in pairs(fx or {}) do t[#t + 1] = k end table.sort(t) return table.concat(t, ",") end
+			local same, sameV, any, anyV
+			for _, e in ipairs(cands) do
+				local v = e.pm and Val(e)
+				if v and dv and v > dv * 1.1 + 1 and FxKey(e.fx) ~= dk then
+					if Keys(e.fx) == Keys(def.fx) and (not sameV or v > sameV) then same, sameV = e, v end
+					if not anyV or v > anyV then any, anyV = e, v end
+				end
+			end
+			if same or any then return def, same or any, "up" end
+			-- 가성비: 같은 능력치의 싼 제조법만 (다른 종류를 섞으면 헷갈린다)
+			local cheapS, cheapSV
+			for _, e in ipairs(cands) do
+				local v = e.skill and e.skill <= BUDGET_SKILL and not e.pm and Keys(e.fx) == Keys(def.fx) and FxKey(e.fx) ~= dk and Val(e)
+				if v and v > 0 and dv and v < dv and (not cheapSV or v > cheapSV) then cheapS, cheapSV = e, v end
+			end
+			if cheapS then return def, cheapS, "cheap" end
+		end
+		return def
+	end
 	if not best then return nil end
-	return best, (cheap ~= best) and cheap or nil
+	if cheap and cheap ~= best then return best, cheap, "cheap" end
+	return best
 end
 
--- 지금 발린 마법부여(짧게: "민+9 체+3")가 추천과 같은지
+-- 지금 발린 마법부여(짧게: "민+9 체+3")가 추천과 같은지 · 효과가 여럿이면 전부 맞아야 (치유 마부의 주문 피해는 글에 없을 수 있어 뺀다)
 local ALIAS = { str = { "힘" }, agi = { "민" }, sta = { "체" }, int = { "지" }, spi = { "정" }, all = { "모능" },
 	armor = { "방어" }, def = { "방숙", "방어" }, heal = { "치유" }, sp = { "주문력", "주공", "주피" }, sdmg = { "주피", "주공" },
-	mp5 = { "마나" }, wdmg = { "무공", "공" }, dodgep = { "회피" }, hastep = { "가속" }, blockp = { "막기" } }
+	mp5 = { "마나" }, wdmg = { "무공", "공" }, dodgep = { "회피" }, hastep = { "가속" }, blockp = { "막기" }, ap = { "전투력" } }
 local function Applied(cur, fx)
-	if type(cur) ~= "string" or cur == "" then return false end
+	if type(cur) ~= "string" or cur == "" or not fx then return false end
 	-- 한글 게임 이름은 "성전사" (예전엔 영어 Crusader 를 옮긴 "십자군"으로만 찾아서, 발라 둬도 "적용됨"이 안 떴다)
 	if fx.crusader then return cur:find("성전사", 1, true) ~= nil or cur:find("십자군", 1, true) ~= nil or cur:find("Crusader", 1, true) ~= nil end
 	if fx.fiery then return cur:find("불", 1, true) ~= nil or cur:find("Fiery", 1, true) ~= nil end
+	local any = false
 	for k, n in pairs(fx) do
-		if ALIAS[k] then
+		if ALIAS[k] and not (k == "sdmg" and fx.heal) then
+			any = true
 			local hit
 			for _, a in ipairs(ALIAS[k]) do
 				if cur:find(a .. "+" .. n, 1, true) then hit = true break end
 			end
 			if not hit then return false end
-			return true
 		end
 	end
+	if any then return true end
 	if fx.school then return cur:find("+" .. fx.school, 1, true) ~= nil end
 	return false
+end
+
+-- 추천 한 줄(포에버 목록 · 공략 · 클래식)이 지금 발린 마법부여와 같은지
+--  cur = 툴팁 마부 글 · short = 짧게 ("민+9")
+local function EntryApplied(cur, short, e)
+	if type(cur) ~= "string" or cur == "" or not e then return false end
+	if e.fx and Applied(short, e.fx) then return true end
+	local label = e.label
+	if type(label) == "string" and label ~= "" then
+		local Ch = Ink.modules.Character
+		local ls = Ch and Ch.ShortStats and Ch.ShortStats(label)
+		if type(ls) == "string" and ls:find("%d") then
+			local have = {}
+			for tok in (short or ""):gmatch("%S+") do have[tok] = true end
+			local all = true
+			for tok in ls:gmatch("%S+") do if not have[tok] then all = false break end end
+			if all then return true end
+		else
+			local a, b = label:gsub("%s", ""), cur:gsub("%s", "")
+			if b:find(a, 1, true) or (b ~= "" and a:find(b, 1, true)) then return true end
+			if label:find("속도", 1, true) and (cur:find("속도", 1, true) or cur:find("이동", 1, true)) then return true end
+		end
+	end
+	-- 주문 이름 끝 ("… - 계시") 이 지금 마부 글에 있나
+	local tail = type(e.name) == "string" and e.name:match("%-%s*(.-)%s*$")
+	if tail and tail ~= "" and cur:find(tail, 1, true) then return true end
+	return false
+end
+
+-- 표시 글: 효과 (성전사 · 불타는 무기는 설명을 붙인 FOA 글)
+local function EntryLabel(e)
+	if e.item then
+		local n = C_Item.GetItemInfo(e.item)
+		if not n and not M.itemRetry then
+			-- 아이템 정보가 아직 없으면 받아서 창을 한 번 다시 그린다
+			M.itemRetry = true
+			if C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, e.item) end
+			C_Timer.After(0.6, function()
+				M.itemRetry = nil
+				if M.popup and M.popup:IsShown() then pcall(M.Paint, M) end
+			end)
+		end
+		return n or ((ns.BIS_FOREVER and ns.BIS_FOREVER.nm or {})[e.item]) or "아이템 불러오는 중…"
+	end
+	if e.fx and (e.fx.crusader or e.fx.fiery or not e.label) then return (FxLabel(e.fx)) end
+	return e.label or e.name or "불러오는 중…"
+end
+
+local function MatName(id)
+	local n = id and ((C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) or C_Item.GetItemInfo(id))
+	return n or "비싼 재료"
+end
+
+-- 둘째 줄: 게임 주문 이름 · 출처
+local function EntrySub(e)
+	local parts = {}
+	local lbl = EntryLabel(e)
+	if e.name and e.name ~= lbl then parts[#parts + 1] = e.name end
+	if e.from == "wowf" then parts[#parts + 1] = "wowf.io 추천"
+	elseif e.from == "method" then parts[#parts + 1] = e.item and "공략 추천 (아이템)" or "공략 추천"
+	elseif e.en and not e.name then parts[#parts + 1] = "Enchant · " .. e.en end
+	if e.pm then parts[#parts + 1] = MatName(e.pm) .. " 필요" end
+	return table.concat(parts, "  ·  ")
+end
+
+ns.GearEnchState = function(inv, kind, id)
+	if not FOREVER or not GetInventoryItemID("player", inv) then return nil end
+	local Ch = Ink.modules.Character
+	if not (Ch and Ch.ScanSlot) then return nil end
+	local okE, cur = pcall(Ch.ScanSlot, inv)
+	cur = okE and cur or nil
+	if type(cur) ~= "string" or cur == "" then return "none" end
+	if kind ~= "spell" then return nil end
+	local e = FoEntry(id, "x")
+	if not (e.label or e.fx) then return nil end
+	local short = Ch.ShortStats and Ch.ShortStats(cur)
+	return EntryApplied(cur, short, e) and "ok" or "diff"
+end
+ns.GearEnchLabel = function(id)
+	local B = FoData()
+	local c = B and B.ench and B.ench[id]
+	if not c then return nil end
+	if c.fx and (c.fx.crusader or c.fx.fiery) then return (FxLabel(c.fx)) end
+	return c.t
 end
 
 -------------------------------------------------------------------------------
@@ -463,8 +688,22 @@ function M:BuildPopup()
 	p.h2:SetText("추천 마법부여")
 	p.ench = Ink:Text(p, F.bold, 15, UP, "LEFT")
 	p.ench:SetWidth(PW - 32)
-	p.enchName = Ink:Text(p, F.latin, 10, C.dim, "LEFT")
+	p.enchName = Ink:Text(p, F.sans, 10, C.dim, "LEFT")
 	p.enchName:SetWidth(PW - 32)
+	p.enchName:SetWordWrap(false)
+	-- 추천 마부 줄에 마우스 → 게임 주문(제조법) · 아이템 툴팁 (계시 · 통찰 같은 포에버 새 효과 설명)
+	p.enchHit = CreateFrame("Frame", nil, p)
+	p.enchHit:SetHeight(40)
+	p.enchHit:EnableMouse(true)
+	p.enchHit:SetScript("OnEnter", function(self)
+		local e = self.entry
+		if not e or not (e.id or e.item) then return end
+		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+		if e.item then pcall(GameTooltip.SetItemByID, GameTooltip, e.item) else pcall(GameTooltip.SetSpellByID, GameTooltip, e.id) end
+		GameTooltip:Show()
+	end)
+	p.enchHit:SetScript("OnLeave", GameTooltip_Hide)
+	p.enchHit:Hide()
 	p.enchState = Pill(p)
 	p.cheap = Ink:Text(p, F.sans, 11, C.muted, "LEFT")
 	p.cheap:SetWidth(PW - 32)
@@ -665,21 +904,25 @@ function M:Paint()
 	end
 	y = -ROW_TOP - n * ROW_H - 8
 	-- 추천 마법부여
-	local best1, cheap = self:Recommend(inv)
+	local best1, alt, altKind = self:Recommend(inv)
 	local function place(r, x, yy) r:ClearAllPoints(); r:SetPoint("TOPLEFT", x, yy) end
 	p.line2:ClearAllPoints()
 	p.line2:SetPoint("TOPLEFT", 12, y)
 	p.line2:SetPoint("TOPRIGHT", -12, y)
 	place(p.h2, 16, y - 12)
-	-- 상태 알약은 "추천 마법부여" 제목 줄 오른쪽 · 효과 · 영문 이름 · 가성비는 각자 한 줄 (겹치지 않게)
+	-- 상태 알약은 "추천 마법부여" 제목 줄 오른쪽 · 효과 · 주문 이름(출처) · 다른 선택은 각자 한 줄 (겹치지 않게)
 	p.enchState:ClearAllPoints()
 	p.enchState:SetPoint("TOPRIGHT", -14, y - 9)
+	p.enchHit.entry = best1
 	if best1 then
-		local label = FxLabel(best1[3])
-		p.ench:SetText(label)
+		p.ench:SetText(EntryLabel(best1))
 		place(p.ench, 16, y - 32)
-		p.enchName:SetText("Enchant · " .. best1[1])
+		p.enchName:SetText(EntrySub(best1))
 		place(p.enchName, 16, y - 52)
+		p.enchHit:ClearAllPoints()
+		p.enchHit:SetPoint("TOPLEFT", 12, y - 28)
+		p.enchHit:SetPoint("TOPRIGHT", -12, y - 28)
+		p.enchHit:Show()
 		-- 지금 발린 마법부여와 비교
 		local Ch = Ink.modules.Character
 		local curE
@@ -690,19 +933,23 @@ function M:Paint()
 		local curShort = curE and Ch.ShortStats and Ch.ShortStats(curE) or nil
 		if not curLink then
 			p.enchState:Hide()
-		elseif Applied(curShort, best1[3]) then
+		elseif EntryApplied(curE, curShort, best1) then
 			p.enchState:Set("적용됨", UP); p.enchState:Show()
-		elseif cheap and Applied(curShort, cheap[3]) then
-			p.enchState:Set("가성비 적용됨", { 0.86, 0.88, 0.9 }); p.enchState:Show()
+		elseif alt and EntryApplied(curE, curShort, alt) then
+			p.enchState:Set(altKind == "up" and "더 센 것 적용됨" or "가성비 적용됨", altKind == "up" and UP or { 0.86, 0.88, 0.9 }); p.enchState:Show()
 		elseif curShort and curShort ~= "" then
 			p.enchState:Set("지금 " .. curShort, { 1, 0.65, 0.3 }); p.enchState:Show()
 		else
 			p.enchState:Set("없음", DOWN); p.enchState:Show()
 		end
 		p.ench:Show(); p.enchName:Show()
-		if cheap then
-			local cl = FxLabel(cheap[3])
-			p.cheap:SetText("가성비  " .. cl .. "  |cff5E636B(제조법 숙련 " .. cheap[2] .. ")|r")
+		if alt then
+			local al = EntryLabel(alt)
+			if altKind == "up" then
+				p.cheap:SetText("더 센 선택  " .. al .. (alt.pm and ("  |cff5E636B(" .. MatName(alt.pm) .. " 필요)|r") or ""))
+			else
+				p.cheap:SetText("가성비  " .. al .. (alt.skill and ("  |cff5E636B(제조법 숙련 " .. alt.skill .. ")|r") or ""))
+			end
 			place(p.cheap, 16, y - 72)
 			p.cheap:Show()
 			y = y - 94
@@ -711,6 +958,7 @@ function M:Paint()
 			y = y - 72
 		end
 	else
+		p.enchHit:Hide()
 		p.ench:SetText(((inv == 16 or inv == 17) and not curLink) and "무기를 들면 골라 드려요" or "마법부여가 없는 칸이에요")
 		p.ench:SetTextColor(0.6, 0.62, 0.66)
 		place(p.ench, 16, y - 32)
