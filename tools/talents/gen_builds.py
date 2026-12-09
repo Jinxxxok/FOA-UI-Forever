@@ -2,7 +2,7 @@
 """
 포에버 특성 빌드 → FOA_UI/TalentBuilds.lua
  - 특성 칸 표(nodes)는 지금 TalentBuilds.lua 의 것을 그대로 쓰고, PATCH 로 게임 패치를 반영한다
- - rb_*.txt : RankedBoost 빌드 (작성자 찍는 순서)  · other_*.txt : Mobalytics · ConquestCapped · Kami-labs
+ - rb_*.txt : RankedBoost 빌드 (작성자 찍는 순서)  · other_*.txt : Mobalytics · ConquestCapped · Kami-labs · SixtySim
  - 검사: 51점 · 최대 단계 이하 · 줄 조건(줄마다 그 트리 5점) · 같은 배분 중복 없음
    작성자 순서가 줄 조건을 어기면 그 점수만 조건이 풀릴 때까지 뒤로 미룬다
    순서가 없는 빌드(작성자순서 0)는 가장 깊은 트리부터 위 줄 → 아래 줄
@@ -147,8 +147,8 @@ for line in open(rb_path, encoding="utf-8"):
     key, mode, label = RB[path]
     add(key, mode, label, "RankedBoost", True, runs)
 
-# Kami-labs 는 맨 뒤로 (예전 파일 순서)
-entries.sort(key=lambda e: (e[3] == "Kami-labs",))
+# 같은 전문화 안에서: 공략 빌드 → SixtySim 시뮬 → Kami-labs (예전 파일 순서)
+entries.sort(key=lambda e: (e[3] == "Kami-labs", e[3].startswith("SixtySim")))
 # 같은 배분 중복 검사 (같은 키 · 모드)
 seen = {}
 for e in entries:
@@ -163,11 +163,12 @@ def node_str(cls):
 
 out = []
 out.append("-- FOA UI · 포에버 특성 빌드 (레벨업 · PvE · PvP) — tools/talents/README.md")
-out.append("-- 출처 (게임 빌드 1.60.1.71139, 2026-11-28 확인):")
+out.append("-- 출처 (게임 빌드 1.60.1.71346, 2026-12-09 확인 · 12/4 · 12/7 직업 조정은 수치만 바뀜 · 특성 칸 그대로):")
 out.append("--   RankedBoost 직업별 빌드 (PvE · PvP · 레벨업 · 작성자 찍는 순서) · https://rankedboost.com/world-of-warcraft/forever/build/")
 out.append("--   Mobalytics 인증 PvP 공략 (작성자 이름 표기) · https://mobalytics.gg/wow-forever/pvp-class-guides")
 out.append("--   ConquestCapped 조화 드루이드 (11/25 조화 개편 뒤 새 트리) · https://conquestcapped.com/guides/wow-forever/wow-forever-balance-druid-talents/")
 out.append("--   Kami-labs 잠행 도적 빌드 · https://kami-labs.fr/en/wow-forever/builds/")
+out.append("--   SixtySim 시뮬 빌드 (WoWSims Forever · 12/7 조정 반영 · 보스 1 / 보스 3 · 2분) · https://sixtysim.com/guides/")
 out.append("-- 특성 칸 번호(노드)는 사이트들이 같은 게임 번호를 쓴다 → 게임 안에서는 노드 번호로 먼저 찾고, 없으면 아이콘으로 찾는다.")
 out.append("--   조화 드루이드 칸은 11/25 개편(Starlight Wrath · Moon and Stars · Improved Starfire 2단계 · Dreamstate)을 반영했다.")
 out.append("-- nodes[직업] = \"노드|아이콘 파일|최대 단계|트리(0-2)|줄|영문 이름;...\"")
@@ -177,7 +178,7 @@ out.append("local _, ns = ...")
 out.append("local b = select(4, GetBuildInfo()) or 0")
 out.append("if not (b >= 16001 and b < 20000) then return end")
 out.append("ns.TalentBuilds = {")
-out.append('\tver = "1.60.1.71139",')
+out.append('\tver = "1.60.1.71346",')
 out.append("\tnodes = {")
 for cls in NODES:
     out.append('\t\t%s = "%s",' % (cls, node_str(cls)))

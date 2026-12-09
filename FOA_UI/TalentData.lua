@@ -1,6 +1,6 @@
 -- FOA UI · 포에버 특성 가이드 데이터 (자동 생성 · tools/talents)
 -- 출처: wowf.io 레벨업 가이드의 특성 순서 (베타 클라이언트 기준, 출시 후 바뀔 수 있음)
---   조화 드루이드는 11/25 개편(새 트리)에 맞춰 FOA 가 고침 (2026-11-28)
+--   2026-12-09 다시 확인: 조화(새 트리) · 회복 드루이드 · 고양 주술사(Maelstrom Weapon 추가) 순서를 wowf.io 최신 가이드로 갱신
 -- 한 줄 = 한 단계: { 아이콘 파일 번호(0 = 아이콘 이름으로 게임에서 찾음), 목표 단계, 최대 단계, 시작 레벨, 끝 레벨, "영문 이름", "아이콘 이름" }
 -- 아이콘 번호로 게임 안의 특성을 찾는다 (한글 / 영문 클라이언트 상관없이)
 local _, ns = ...
@@ -366,21 +366,21 @@ ns.TalentData = {
 			{ 135814, 3, 3, 20, 22, "Elemental Weapons", "spell_fire_flametounge" },
 			{ 136027, 1, 1, 23, 23, "Shamanistic Focus", "spell_nature_elementalabsorption" },
 			{ 136051, 3, 3, 24, 24, "Improved Lightning Shield", "spell_nature_lightningshield" },
-			{ 136095, 2, 2, 25, 26, "Improved Ghost Wolf", "spell_nature_spiritwolf" },
-			{ 132314, 1, 1, 27, 27, "Stormstrike", "ability_shaman_stormstrike" },
-			{ 132152, 2, 5, 28, 29, "Flurry", "ability_ghoulfrenzy" },
-			{ 237581, 2, 2, 30, 31, "Improved Stormstrike", "spell_shaman_improvedstormstrike" },
-			{ 136090, 2, 2, 32, 33, "Mental Quickness", "spell_nature_sleep" },
-			{ 132269, 1, 1, 34, 34, "Spirit Weapons", "ability_parry" },
-			{ 136026, 5, 5, 35, 39, "Concussion", "spell_nature_earthshock" },
-			{ 135817, 3, 3, 40, 42, "Call of Flame", "spell_fire_immolation" },
-			{ 135791, 3, 3, 43, 45, "Elemental Devastation", "spell_fire_elementaldevastation" },
-			{ 136170, 1, 1, 46, 46, "Elemental Focus", "spell_shadow_manaburn" },
-			{ 136116, 3, 5, 47, 49, "Convection", "spell_nature_wispsplode" },
-			{ 135824, 2, 2, 50, 51, "Trial by Fire", "spell_fire_sealoffire" },
-			{ 136100, 1, 1, 52, 52, "Earthbound", "spell_nature_stranglevines" },
-			{ 135859, 5, 5, 53, 57, "Tidal Focus", "spell_frost_manarecharge" },
-			{ 136090, 3, 3, 58, 60, "Mindfulness", "spell_nature_sleep" },
+			{ 132314, 1, 1, 25, 25, "Stormstrike", "ability_shaman_stormstrike" },
+			{ 132152, 5, 5, 26, 30, "Flurry", "ability_ghoulfrenzy" },
+			{ 237581, 2, 2, 31, 32, "Improved Stormstrike", "spell_shaman_improvedstormstrike" },
+			{ 136090, 2, 2, 33, 34, "Mental Quickness", "spell_nature_sleep" },
+			{ 237584, 5, 5, 35, 39, "Maelstrom Weapon", "spell_shaman_maelstromweapon" },
+			{ 136012, 1, 1, 40, 40, "Rage of the Farseer", "spell_nature_bloodlust" },
+			{ 132269, 1, 1, 41, 41, "Spirit Weapons", "ability_parry" },
+			{ 136095, 2, 2, 42, 43, "Improved Ghost Wolf", "spell_nature_spiritwolf" },
+			{ 136026, 5, 5, 44, 48, "Concussion", "spell_nature_earthshock" },
+			{ 135791, 3, 3, 49, 51, "Elemental Devastation", "spell_fire_elementaldevastation" },
+			{ 135817, 3, 3, 52, 54, "Call of Flame", "spell_fire_immolation" },
+			{ 136170, 1, 1, 55, 55, "Elemental Focus", "spell_shadow_manaburn" },
+			{ 136116, 3, 5, 56, 58, "Convection", "spell_nature_wispsplode" },
+			{ 136100, 1, 1, 59, 59, "Earthbound", "spell_nature_stranglevines" },
+			{ 136116, 4, 5, 60, 60, "Convection", "spell_nature_wispsplode" },
 		} },
 		["SHAMAN:ele"] = { label = "정기 · 레벨업", steps = {
 			{ 136116, 5, 5, 10, 14, "Convection", "spell_nature_wispsplode" },
@@ -564,7 +564,7 @@ ns.TalentData = {
 		} },
 		-- 11/25 조화 개편(Starlight Wrath · Moon and Stars · Improved Starfire 2단계 · Moonfury → Dreamstate)에 맞춰 고친 순서
 		--  wowf.io 순서를 바탕으로, 혼자 레벨업할 땐 Dreamstate 대신 Improved Starfire · Overgrowth · Improved Entangling Roots (ConquestCapped 권장)
-		["DRUID:balance"] = { label = "조화 · 레벨업", src = "wowf.io · 조화 개편 반영", steps = {
+		["DRUID:balance"] = { label = "조화 · 레벨업", steps = {
 			{ 136006, 5, 5, 10, 14, "Starlight Wrath", "spell_nature_abolishmagic" },
 			{ 136087, 3, 3, 15, 17, "Moonglow", "spell_nature_sentinal" },
 			{ 136065, 2, 2, 18, 19, "Nature's Reach", "spell_nature_naturetouchgrow" },
@@ -576,15 +576,14 @@ ns.TalentData = {
 			{ 136075, 2, 5, 28, 29, "Vengeance", "spell_nature_purge" },
 			{ 236151, 3, 3, 30, 32, "Eclipse", "ability_druid_eclipse" },
 			{ 136062, 1, 1, 33, 33, "Nature's Grace", "spell_nature_naturesblessing" },
-			{ 134196, 2, 2, 34, 35, "Overgrowth", "inv_misc_herb_15" },
-			{ 136075, 5, 5, 36, 38, "Vengeance", "spell_nature_purge" },
-			{ 136100, 1, 3, 39, 39, "Improved Entangling Roots", "spell_nature_stranglevines" },
+			{ 136075, 5, 5, 34, 36, "Vengeance", "spell_nature_purge" },
+			{ 135730, 3, 5, 37, 39, "Genesis", "spell_arcane_arcane03" },
 			{ 136036, 1, 1, 40, 40, "Moonkin Form", "spell_nature_forceofnature" },
-			{ 136100, 3, 3, 41, 42, "Improved Entangling Roots", "spell_nature_stranglevines" },
-			{ 135730, 5, 5, 43, 47, "Genesis", "spell_arcane_arcane03" },
-			{ 136042, 5, 5, 48, 52, "Nature's Focus", "spell_nature_healingwavegreater" },
-			{ 136041, 5, 5, 53, 57, "Naturalist", "spell_nature_healingtouch" },
-			{ 135863, 3, 3, 58, 60, "Reflection", "spell_frost_windwalkon" },
+			{ 136042, 5, 5, 41, 45, "Nature's Focus", "spell_nature_healingwavegreater" },
+			{ 135863, 3, 3, 46, 48, "Reflection", "spell_frost_windwalkon" },
+			{ 136041, 5, 5, 49, 53, "Naturalist", "spell_nature_healingtouch" },
+			{ 135730, 5, 5, 54, 55, "Genesis", "spell_arcane_arcane03" },
+			{ 135879, 5, 5, 56, 60, "Heart of the Wild", "spell_holy_blessingofagility" },
 		} },
 		["DRUID:feral"] = { label = "야성(표범) · 레벨업", steps = {
 			{ 132190, 5, 5, 10, 14, "Ferocity", "ability_hunter_pet_hyena" },
@@ -633,7 +632,7 @@ ns.TalentData = {
 			{ 134206, 1, 1, 60, 60, "Bloom", "inv_misc_herb_felblossom" },
 		} },
 		["DRUID:resto"] = { label = "회복 · 레벨업", steps = {
-			{ 136006, 5, 5, 10, 14, "Improved Wrath", "spell_nature_abolishmagic" },
+			{ 136006, 5, 5, 10, 14, "Starlight Wrath", "spell_nature_abolishmagic" },
 			{ 136042, 5, 5, 15, 19, "Nature's Focus", "spell_nature_healingwavegreater" },
 			{ 136041, 5, 5, 20, 24, "Naturalist", "spell_nature_healingtouch" },
 			{ 135863, 3, 3, 25, 27, "Reflection", "spell_frost_windwalkon" },
