@@ -266,6 +266,16 @@ local function NewWarn(parent)
 	w.tag = Ink:Text(w, F.semi, 13, C.gold or { 1, 0.82, 0.3 }, "CENTER")
 	w.tag:SetPoint("TOP", w.line, "BOTTOM", 0, -4)
 	w.tag:Hide()
+	-- 보스 시전 대상 (오닉시아 2단계 화염구처럼 무작위 대상에게 쏘는 기술): "대상  이름" · 나면 붉은 빛
+	w.who = Ink:Text(w, F.bold, 20, C.text, "CENTER")
+	w.who:SetFont(F.bold, 20, "")
+	w.who:SetShadowOffset(1, -1)
+	w.who:SetPoint("TOP", w.line, "BOTTOM", 14, -4)
+	w.who:Hide()
+	w.whoLbl = Ink:Text(w, F.semi, 12, { 0.62, 0.64, 0.68 }, "RIGHT")
+	w.whoLbl:SetText("대상")
+	w.whoLbl:SetPoint("RIGHT", w.who, "LEFT", -6, 0)
+	w.whoLbl:Hide()
 
 	local ag = w:CreateAnimationGroup()
 	local s1 = ag:CreateAnimation("Scale")
@@ -301,6 +311,10 @@ end
 function M:ShowWarning(info, text)
 	self.warnIdx = self.warnIdx % #self.warns + 1
 	local w = self.warns[self.warnIdx]
+	if w.whoTicker then w.whoTicker:Cancel(); w.whoTicker = nil end
+	w.who:Hide(); w.whoLbl:Hide()
+	w.tag:ClearAllPoints()
+	w.tag:SetPoint("TOP", w.line, "BOTTOM", 0, -4)
 	w.text:SetText(text)
 	if info.color then
 		pcall(function() w.text:SetTextColor(info.color:GetRGB()) end)
@@ -499,10 +513,56 @@ function M:OnBossCast(unit, channel, spellID)
 		if d > 0 then dur = math.min(8, d + 0.6) end
 	end)
 	self:ShowWarning({ iconFileID = tex, duration = dur, tag = "차단하세요", tagBool = notInt }, name)
+	if Ink.db.bossTarget ~= false then pcall(self.FollowCastTarget, self, self.warns[self.warnIdx], unit, dur) end
 	if Ink.db.bossSound ~= false and now - (self.lastSoundAt or 0) > 1.5 then
 		self.lastSoundAt = now
 		pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
 	end
+end
+
+-- 보스 시전 대상: 시전하는 동안 0.1초마다 보스의 대상을 경고 아래에 ("대상  이름")
+--  오닉시아 2단계 화염구처럼 무작위로 고른 사람에게 쏘는 기술은 시전 중에 보스가 그 사람을 대상으로 잡는다
+--  (DBM 의 보스 대상 훑기와 같은 방법) · 대상 이름 · 직업은 전투 중 비공개 값일 수 있어 그대로 글자에 넘긴다
+--  내가 대상이면 경고에 붉은 빛 (비공개 참/거짓이라 SetAlphaFromBoolean) · 알 수 있으면 경고음
+function M:FollowCastTarget(w, unit, dur)
+	if not (w and unit) then return end
+	local tu = unit .. "target"
+	local soundDone = false
+	local function Tick()
+		if not w:IsShown() then
+			if w.whoTicker then w.whoTicker:Cancel(); w.whoTicker = nil end
+			return
+		end
+		local okE, ex = pcall(UnitExists, tu)
+		if not (okE and ex) then return end
+		local okN, nm = pcall(UnitName, tu)
+		if not okN or nm == nil then return end
+		pcall(w.who.SetText, w.who, nm)
+		-- 직업 색 (알 수 있을 때만)
+		local okC, _, cls = pcall(UnitClass, tu)
+		cls = okC and plain(cls)
+		local cc = cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+		if cc then w.who:SetTextColor(cc.r, cc.g, cc.b) else w.who:SetTextColor(1, 1, 1) end
+		w.who:Show(); w.whoLbl:Show()
+		w.tag:ClearAllPoints()
+		w.tag:SetPoint("TOP", w.who, "BOTTOM", -14, -3)
+		-- 나에게?
+		local okM, me = pcall(UnitIsUnit, tu, "player")
+		if okM and me ~= nil then
+			if w.glow.SetAlphaFromBoolean then
+				pcall(w.glow.SetAlphaFromBoolean, w.glow, me, 0.75, 0)
+			elseif plain(me) ~= nil then
+				w.glow:SetAlpha(plain(me) and 0.75 or 0)
+			end
+			if not soundDone and plain(me) == true then
+				soundDone = true
+				pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
+			end
+		end
+	end
+	Tick()
+	local n = math.max(1, math.floor((dur or 3) / 0.1))
+	w.whoTicker = C_Timer.NewTicker(0.1, Tick, n)
 end
 
 function M:OnBossEmote(text, who)
