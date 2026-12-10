@@ -2203,6 +2203,18 @@ local defaultCooldownInfo = { startTime = 0; duration = 0; isEnabled = false; is
 local defaultChargeInfo = { currentCharges = 0; maxCharges = 0; cooldownStartTime = 0; cooldownDuration = 0; chargeModRate = 0; isActive = false }
 local defaultLossOfControlInfo = { startTime = 0; duration = 0; modRate = 0; isActive = false; shouldReplaceNormalCooldown = false; }
 
+-- FOA: 쿨다운 값이 공개면 (켜짐?, 시작, 길이, 속도) · 비공개면 nil
+local FOA_issecret = issecretvalue or function() return false end
+local function FOA_PlainCooldown(info)
+	if type(info) ~= "table" then return nil end
+	local s, d, en, mr = info.startTime, info.duration, info.isEnabled, info.modRate
+	if FOA_issecret(s) or FOA_issecret(d) or type(s) ~= "number" or type(d) ~= "number" then return nil end
+	if FOA_issecret(mr) or type(mr) ~= "number" or mr <= 0 then mr = 1 end
+	if s <= 0 or d <= 0 then return false end
+	if not FOA_issecret(en) and (en == false or en == 0) then return false end
+	return GetTime() < s + d, s, d, mr
+end
+
 if Feat_CooldownDurationObject then
 	local function SetOrClearCooldown(cooldown, shouldShow, durationObject)
 		if not cooldown then return end
@@ -2223,7 +2235,14 @@ if Feat_CooldownDurationObject then
 		local showCharge = not locShouldReplaceCooldown and chargeInfo.isActive
 		local showNormal = not locShouldReplaceCooldown and cooldownInfo.isActive
 
-		SetOrClearCooldown(self.cooldown, showNormal, self:GetCooldownDuration())
+		-- FOA: 포에버에서는 장신구 · 아이템 · 매크로 칸의 지속시간 객체가 비어 와서 회색 막이 지워졌다
+		--  (FOA 가 다시 그리면 지웠다 그렸다를 반복해 툭툭 끊겨 보였다) → 쿨다운 값이 공개면 그 값으로 직접 그린다
+		local plainOn, ps, pd, pm = FOA_PlainCooldown(cooldownInfo)
+		if plainOn ~= nil and not locShouldReplaceCooldown and self.cooldown then
+			if plainOn then self.cooldown:SetCooldown(ps, pd, pm) else self.cooldown:Clear() end
+		else
+			SetOrClearCooldown(self.cooldown, showNormal, self:GetCooldownDuration())
+		end
 		SetOrClearCooldown(self.chargeCooldown, showCharge, self:GetChargeDuration())
 		SetOrClearCooldown(self.lossOfControlCooldown, showLoC, self:GetLoCCooldownDuration())
 	end

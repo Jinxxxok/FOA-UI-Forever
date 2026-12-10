@@ -790,6 +790,8 @@ end
 --  → 칸의 쿨다운 정보를 직접 읽어 남은 시간을 쓰고, 회색 막이 비어 있으면 같은 값으로 막도 그린다.
 --  전투 중 값이 비공개라 못 읽으면 블리자드 기본 숫자에 맡긴다 (그때만 기본 숫자를 켠다).
 --  글자: 1시간 넘으면 "N시간" · 10분 넘으면 "N분" · 1분 넘으면 "m:ss" · 10초 아래는 소수 한 자리
+--  매 화면(OnUpdate)마다 남은 시간을 보고 글자가 바뀔 때만 다시 쓴다 → 회색 막과 같은 박자로 부드럽게
+--  회색 막은 아이콘 크기에 딱 맞춘다 (LibActionButton 은 칸 전체에 그려서 테두리까지 1px 덮었다)
 --  색: 1분 넘으면 옅은 흰색 · 10초 아래 노랑 · 3초 아래 빨강 · 공용 재사용 대기시간(1.6초 이하)은 안 씀
 --  조사 기록: Ink.db.barCDProbe = { 공개 · 비공개 = { 전투 중 횟수, 전투 밖 횟수 } } (전투 중 값이 감춰지는지)
 -------------------------------------------------------------------------------
@@ -856,12 +858,19 @@ do
 		return s, d, mr
 	end
 
+	-- 남은 시간 → 글자 바뀜 단위(key) · 글자 · 작은 글씨?  (올림: 0이 되는 순간 사라진다)
+	local ceil = math.ceil
+	local function Key(r)
+		if r >= 600 then return ceil(r / 60) end
+		if r >= 10 then return 100000 + ceil(r) end
+		return -ceil(r * 10)
+	end
 	local function Fmt(r)
-		if r >= 3600 then return math.floor(r / 3600 + 0.5) .. "시간", true end
-		if r >= 600 then return math.floor(r / 60 + 0.5) .. "분", true end
-		if r >= 60 then local m = math.floor(r / 60); return string.format("%d:%02d", m, math.floor(r - m * 60)), true end
-		if r >= 10 then return tostring(math.floor(r + 0.5)), false end
-		return string.format("%.1f", r), false
+		if r > 3540 then return ceil(r / 3600) .. "시간", true end -- 59분 넘게 남으면 "1시간" ("60분" 대신)
+		if r >= 600 then return ceil(r / 60) .. "분", true end
+		if r >= 60 then local t = ceil(r); return string.format("%d:%02d", math.floor(t / 60), t % 60), true end
+		if r >= 10 then return tostring(ceil(r)), false end
+		return string.format("%.1f", ceil(r * 10) / 10), false
 	end
 
 	-- 블리자드 기본 숫자 켜기/끄기 (LibActionButton 이 설정을 다시 읽으며 켤 수 있어서 끌 때는 매번)
@@ -913,24 +922,40 @@ do
 		for _, b in ipairs(active) do
 			local r = b.inkCDS + b.inkCDD - now
 			local fs = Text(b)
-			if r <= 0 or not b:IsVisible() then
-				fs:Hide()
+			if r <= 0.05 or not b:IsVisible() then
+				if fs:IsShown() then fs:Hide() end
+				fs.key = nil
 			else
-				local txt, small = Fmt(r)
-				local size = small and fs.small or fs.big
-				if fs.cur ~= size then fs:SetFont(F.latinB, size, "OUTLINE"); fs.cur = size end
-				local col = (r < 3 and C_NOW) or (r < 10 and C_SOON) or (r < 60 and C_MID) or C_LONG
-				fs:SetTextColor(col[1], col[2], col[3])
-				fs:SetText(txt)
-				fs:Show()
+				local key = Key(r)
+				if fs.key ~= key or not fs:IsShown() then
+					fs.key = key
+					local txt, small = Fmt(r)
+					local size = small and fs.small or fs.big
+					if fs.cur ~= size then fs:SetFont(F.latinB, size, "OUTLINE"); fs.cur = size end
+					local col = (r < 3 and C_NOW) or (r < 10 and C_SOON) or (r < 60 and C_MID) or C_LONG
+					fs:SetTextColor(col[1], col[2], col[3])
+					fs:SetText(txt)
+					fs:Show()
+				end
 			end
 		end
 	end
+
+	-- 회색 막을 아이콘에 딱 맞춘다 (칸 가운데 · 아이콘과 같은 크기)
+	local function FitCooldown(b)
+		local cd, icon = b.cooldown, b.icon
+		if not (cd and icon and cd.ClearAllPoints) then return end
+		cd:ClearAllPoints()
+		cd:SetPoint("TOPLEFT", icon, "TOPLEFT", 0, 0)
+		cd:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 0, 0)
+	end
+	M.FitCooldown = FitCooldown
 
 	function M:CDTextAdd(b, kind, idx)
 		if not b or all[b] then return end
 		all[b] = true
 		b.inkCDKind, b.inkCDIdx = kind, idx
+		if not kind then pcall(FitCooldown, b) end
 		dirty = true
 	end
 
@@ -952,21 +977,15 @@ do
 			pcall(ev.RegisterEvent, ev, e)
 		end
 		ev:SetScript("OnEvent", function() dirty = true end)
-		local tick = 0
-		C_Timer.NewTicker(0.1, function()
-			sinceScan = sinceScan + 1
-			if (dirty and sinceScan >= 2) or sinceScan >= 5 then
+		-- 매 화면: 쿨다운이 바뀌면 바로(0.05초 안) 다시 읽고, 글자는 바뀔 때만 쓴다
+		local driver = CreateFrame("Frame")
+		driver:SetScript("OnUpdate", function(_, elapsed)
+			sinceScan = sinceScan + elapsed
+			if (dirty and sinceScan >= 0.05) or sinceScan >= 0.5 then
 				local ok, err = pcall(Scan)
 				if not ok and not M.cdTextErr then M.cdTextErr = true; Ink:LogError("Bars.CDText: " .. tostring(err)) end
 			end
-			if #active > 0 then
-				tick = tick + 1
-				-- 10초 넘게 남은 것만 있으면 0.5초마다 (소수점이 필요 없다)
-				local fast = false
-				local now = GetTime()
-				for _, b in ipairs(active) do if b.inkCDS + b.inkCDD - now < 10.5 then fast = true break end end
-				if fast or tick % 5 == 0 then pcall(Paint) end
-			end
+			if #active > 0 then pcall(Paint) end
 		end)
 	end
 end
@@ -975,7 +994,10 @@ function M:Init()
 	if Ink.db.actionBars == false or not LAB then return end
 	self.on = true
 	if LAB.RegisterCallback then
-		LAB.RegisterCallback(self, "OnButtonUpdate", function(_, b) pcall(PaintEquipped, b) end)
+		LAB.RegisterCallback(self, "OnButtonUpdate", function(_, b)
+			pcall(PaintEquipped, b)
+			if M.FitCooldown then pcall(M.FitCooldown, b) end
+		end)
 	end
 	self.bindOwner = CreateFrame("Frame")
 	Ink.cdb.bars = Ink.cdb.bars or {}
