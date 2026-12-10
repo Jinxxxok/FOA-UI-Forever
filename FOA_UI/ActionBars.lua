@@ -783,6 +783,194 @@ function M:ApplyLock()
 	if C_CVar and C_CVar.GetCVar and C_CVar.GetCVar("lockActionBars") ~= nil then pcall(C_CVar.SetCVar, "lockActionBars", on and "1" or "0") end
 end
 
+-------------------------------------------------------------------------------
+-- 쿨타임 숫자 (칸 가운데 · FOA 가 직접 쓴다)
+--  포에버 12.x 에서는 LibActionButton 이 리테일 방식(지속시간 객체)으로 쿨다운을 그리는데,
+--  장신구 · 아이템 · 매크로 칸은 그 값이 안 넘어와 숫자(때로는 회색 막까지)가 안 보였다.
+--  → 칸의 쿨다운 정보를 직접 읽어 남은 시간을 쓰고, 회색 막이 비어 있으면 같은 값으로 막도 그린다.
+--  전투 중 값이 비공개라 못 읽으면 블리자드 기본 숫자에 맡긴다 (그때만 기본 숫자를 켠다).
+--  글자: 1시간 넘으면 "N시간" · 10분 넘으면 "N분" · 1분 넘으면 "m:ss" · 10초 아래는 소수 한 자리
+--  색: 1분 넘으면 옅은 흰색 · 10초 아래 노랑 · 3초 아래 빨강 · 공용 재사용 대기시간(1.6초 이하)은 안 씀
+--  조사 기록: Ink.db.barCDProbe = { 공개 · 비공개 = { 전투 중 횟수, 전투 밖 횟수 } } (전투 중 값이 감춰지는지)
+-------------------------------------------------------------------------------
+do
+	local issecret = issecretvalue or function() return false end
+	local all, active = {}, {}
+	local dirty, sinceScan = true, 0
+
+	local function On() return Ink.db.barCDText ~= false end
+
+	local function Probe(k)
+		local p = Ink.db.barCDProbe
+		if type(p) ~= "table" then p = {}; Ink.db.barCDProbe = p end
+		local t = p[k]
+		if not t then t = { 0, 0 }; p[k] = t end
+		local i = InCombatLockdown() and 1 or 2
+		t[i] = t[i] + 1
+	end
+
+	local function Text(b)
+		local fs = b.inkCDText
+		local w = math.floor((b:GetWidth() or 36) + 0.5)
+		if fs and fs.w == w then return fs end
+		if not fs then
+			local host = (b.inkSkin and b.inkSkin.top) or b
+			fs = host:CreateFontString(nil, "OVERLAY", nil, 6)
+			fs:SetPoint("CENTER", b, "CENTER", 0, 0)
+			fs:SetJustifyH("CENTER")
+			fs:SetShadowOffset(1, -1)
+			fs:SetShadowColor(0, 0, 0, 1)
+			fs:Hide()
+			b.inkCDText = fs
+		end
+		fs.w = w
+		fs.big = math.max(10, math.min(18, math.floor(w * 0.42)))
+		fs.small = math.max(9, math.floor(fs.big * 0.8))
+		fs.cur = nil
+		return fs
+	end
+
+	-- 칸 하나의 쿨다운: 시작 · 길이 · 속도 / "secret" / nil(없음)
+	local function Read(b)
+		local s, d, en, mr
+		if b.inkCDKind == "stance" then
+			if not GetShapeshiftFormCooldown then return end
+			s, d, en = GetShapeshiftFormCooldown(b.inkCDIdx)
+		elseif b.inkCDKind == "pet" then
+			if not GetPetActionCooldown then return end
+			s, d, en = GetPetActionCooldown(b.inkCDIdx)
+		else
+			if b.HasAction then
+				local okH, has = pcall(b.HasAction, b)
+				if not okH or issecret(has) or not has then return end
+			end
+			if not b.GetCooldownInfo then return end
+			local ok, info = pcall(b.GetCooldownInfo, b)
+			if not ok or type(info) ~= "table" then return end
+			s, d, en, mr = info.startTime, info.duration, info.isEnabled, info.modRate
+		end
+		if issecret(s) or issecret(d) then return "secret" end
+		if type(s) ~= "number" or type(d) ~= "number" or s <= 0 or d <= 1.6 then return end
+		if not issecret(en) and (en == false or en == 0) then return end -- 아직 시작 안 함 (전투 끝나야 도는 물약 등)
+		if issecret(mr) or type(mr) ~= "number" or mr <= 0 then mr = 1 end
+		return s, d, mr
+	end
+
+	local function Fmt(r)
+		if r >= 3600 then return math.floor(r / 3600 + 0.5) .. "시간", true end
+		if r >= 600 then return math.floor(r / 60 + 0.5) .. "분", true end
+		if r >= 60 then local m = math.floor(r / 60); return string.format("%d:%02d", m, math.floor(r - m * 60)), true end
+		if r >= 10 then return tostring(math.floor(r + 0.5)), false end
+		return string.format("%.1f", r), false
+	end
+
+	-- 블리자드 기본 숫자 켜기/끄기 (LibActionButton 이 설정을 다시 읽으며 켤 수 있어서 끌 때는 매번)
+	local function Builtin(b, show)
+		local cd = b.cooldown or b.Cooldown
+		if cd and cd.SetHideCountdownNumbers and (b.inkCDBuiltin ~= show or not show) then
+			b.inkCDBuiltin = show
+			pcall(cd.SetHideCountdownNumbers, cd, not show)
+		end
+	end
+
+	local function Scan()
+		sinceScan = 0
+		dirty = false
+		for i = #active, 1, -1 do active[i] = nil end
+		local on = On()
+		local nPlain, nSecret = 0, 0
+		for b in pairs(all) do
+			local s, d, mr
+			if on and b:IsVisible() then
+				local ok, a1, a2, a3 = pcall(Read, b)
+				if ok then s, d, mr = a1, a2, a3 end
+			end
+			if s == "secret" then
+				nSecret = nSecret + 1
+				if b.inkCDText then b.inkCDText:Hide() end
+				Builtin(b, true)
+			elseif s then
+				nPlain = nPlain + 1
+				Builtin(b, false)
+				b.inkCDS, b.inkCDD = s, d
+				active[#active + 1] = b
+				-- 회색 막이 비어 있으면 (리테일 방식 값이 안 넘어온 칸) 같은 값으로 그린다
+				local cd = b.cooldown or b.Cooldown
+				if cd and not cd:IsShown() and GetTime() < s + d - 0.3 then pcall(cd.SetCooldown, cd, s, d, mr) end
+			else
+				if b.inkCDText then b.inkCDText:Hide() end
+				-- 끄면 블리자드 기본 숫자로 되돌린다
+				if not on then Builtin(b, true) end
+			end
+		end
+		if nSecret > 0 then Probe("비공개") end
+		if nPlain > 0 then Probe("공개") end
+	end
+
+	local C_LONG, C_MID, C_SOON, C_NOW = { 0.86, 0.87, 0.89 }, C.text, C.accent, C.red
+	local function Paint()
+		local now = GetTime()
+		for _, b in ipairs(active) do
+			local r = b.inkCDS + b.inkCDD - now
+			local fs = Text(b)
+			if r <= 0 or not b:IsVisible() then
+				fs:Hide()
+			else
+				local txt, small = Fmt(r)
+				local size = small and fs.small or fs.big
+				if fs.cur ~= size then fs:SetFont(F.latinB, size, "OUTLINE"); fs.cur = size end
+				local col = (r < 3 and C_NOW) or (r < 10 and C_SOON) or (r < 60 and C_MID) or C_LONG
+				fs:SetTextColor(col[1], col[2], col[3])
+				fs:SetText(txt)
+				fs:Show()
+			end
+		end
+	end
+
+	function M:CDTextAdd(b, kind, idx)
+		if not b or all[b] then return end
+		all[b] = true
+		b.inkCDKind, b.inkCDIdx = kind, idx
+		dirty = true
+	end
+
+	function M:CDTextRefresh()
+		dirty = true
+		Scan()
+		Paint()
+	end
+
+	function M:InitCDText()
+		for _, d in ipairs(self.list or {}) do
+			local kind = (d.key == "stance" and "stance") or (d.key == "pet" and "pet") or nil
+			for i, b in pairs(d.buttons or {}) do self:CDTextAdd(b, kind, i) end
+		end
+		local ev = CreateFrame("Frame")
+		for _, e in ipairs({ "ACTIONBAR_UPDATE_COOLDOWN", "SPELL_UPDATE_COOLDOWN", "BAG_UPDATE_COOLDOWN", "PET_BAR_UPDATE_COOLDOWN",
+			"UPDATE_SHAPESHIFT_COOLDOWN", "ACTIONBAR_SLOT_CHANGED", "ACTIONBAR_PAGE_CHANGED", "UPDATE_BONUS_ACTIONBAR",
+			"PLAYER_ENTERING_WORLD", "PLAYER_REGEN_ENABLED", "PLAYER_REGEN_DISABLED", "PLAYER_EQUIPMENT_CHANGED" }) do
+			pcall(ev.RegisterEvent, ev, e)
+		end
+		ev:SetScript("OnEvent", function() dirty = true end)
+		local tick = 0
+		C_Timer.NewTicker(0.1, function()
+			sinceScan = sinceScan + 1
+			if (dirty and sinceScan >= 2) or sinceScan >= 5 then
+				local ok, err = pcall(Scan)
+				if not ok and not M.cdTextErr then M.cdTextErr = true; Ink:LogError("Bars.CDText: " .. tostring(err)) end
+			end
+			if #active > 0 then
+				tick = tick + 1
+				-- 10초 넘게 남은 것만 있으면 0.5초마다 (소수점이 필요 없다)
+				local fast = false
+				local now = GetTime()
+				for _, b in ipairs(active) do if b.inkCDS + b.inkCDD - now < 10.5 then fast = true break end end
+				if fast or tick % 5 == 0 then pcall(Paint) end
+			end
+		end)
+	end
+end
+
 function M:Init()
 	if Ink.db.actionBars == false or not LAB then return end
 	self.on = true
@@ -851,6 +1039,10 @@ function M:Init()
 	end
 
 	pcall(self.ApplyLock, self)
+	do
+		local ok, err = pcall(self.InitCDText, self)
+		if not ok then Ink:LogError("Bars.InitCDText: " .. tostring(err)) end
+	end
 	local ev = CreateFrame("Frame")
 	ev:RegisterEvent("UPDATE_BINDINGS")
 	ev:RegisterEvent("PLAYER_REGEN_ENABLED")

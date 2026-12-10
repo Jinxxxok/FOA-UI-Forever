@@ -421,6 +421,8 @@ function M:BuildRegistry()
 					apply = function() call("Bars", "ApplyLock") end }),
 				SW("barMacroName", "매크로 이름", "매크로가 든 칸 아래쪽에 매크로 이름 한 줄", { hud = { "bar1", "bar2" },
 					apply = function() call("Blizzard", "RefreshMacroNames") end }),
+				SW("barCDText", "쿨타임 숫자", "칸 가운데에 남은 재사용 대기시간 · 장신구 · 아이템 · 매크로 칸도 · 10초 아래는 노랑 · 3초 아래는 빨강", { hud = { "bar1", "bar2" },
+					apply = function() call("Bars", "CDTextRefresh") end }),
 				SW("autoPush", "새 주문 자동 배치", "새로 배운 주문을 빈 칸에", { hud = "bar1",
 					apply = function() call("Blizzard", "ApplyAutoPush") end }),
 				SW("specBars", "특성마다 단축바 따로", "주 특성 · 보조 특성을 바꾸면 그 특성 단축바로 · 게임이 직접 바꿔 주면 FOA 는 손대지 않아요", { hud = "bar1" }),
