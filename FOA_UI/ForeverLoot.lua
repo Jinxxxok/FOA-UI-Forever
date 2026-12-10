@@ -336,13 +336,13 @@ ns.FOREVER_LOOT = {
 		{ key = "onyxia", ko = "오닉시아의 둥지", en = "Onyxia's Lair", lo = 60, hi = 60, inst = 249, ui = 248, entr = { 1445, 52.3, 76.2 }, raid = true, size = 40, learn = true,
 			bosses = {
 			{ "오닉시아", { 18423, 18422, 18705, 17966 }, 10184, 0, "Onyxia" } } },
-		-- 1.60.1 공격대 2곳 (2026-12-10 08:00 개방) · 보스 이름 · 순서 · NPC 번호 = 게임 업적 조건 (지하 심굴 62035 · 하이잘 정상 62034, Wowhead 포에버)
+		-- 1.60.1 공격대 2곳 (2026-12-10 08:00 개방 · 게임 이름 "지하굴", 블리자드 한국어 소개는 "지하 심굴") · 보스 이름 · 순서 · NPC 번호 = 게임 업적 조건 (지하 심굴 62035 · 하이잘 정상 62034, Wowhead 포에버)
 		--  포에버 공격대 전리품은 서버에 숨겨져 있어(누가 실제로 보기 전엔 데이터마이닝도 안 됨) 개방 때 공개된 표가 하나도 없다
 		--  → 비워 두고 learn = true: 보스를 잡은 뒤 전리품(시체 · 주사위 · 전리품 기록 · 개인 획득)을 보면 FOA 가 기억해 채운다 (Ink.db.lootSeen)
 		--  NPC 번호를 모르는 보스(여럿이 싸우는 전투 등)는 음수 자리 번호 · 전투 종료 이름(업적 조건의 게임 언어 이름)으로 맞춘다
 		--  오닉시아도 포에버 전리품은 아직 모름 (AllTheThings: "Unclear what the lootable will be") → 같은 방법으로 채운다
 		--  진행 순서는 아직 모름: 하이잘 정상은 수호자 반달라르로 시작해 여러 길로 갈라졌다가 야생의 왕으로 끝난다고 알려짐 (블리자드 소개)
-		{ key = "barrow", ko = "지하 심굴", en = "Barrow Deeps", lo = 60, hi = 60, raid = true, size = 10, ach = 62035, learn = true,
+		{ key = "barrow", ko = "지하굴", ko2 = "지하 심굴", en = "Barrow Deeps", lo = 60, hi = 60, raid = true, size = 10, ach = 62035, learn = true,
 			bosses = {
 			{ "Chillhowl", {  }, 259867, 0, "Chillhowl" },
 			{ "Khalith the Dreadspinner", {  }, 259902, 0, "Khalith the Dreadspinner" },

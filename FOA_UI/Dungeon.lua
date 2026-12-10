@@ -2353,7 +2353,7 @@ function M:MatchInstance()
 	if byFloor then return byFloor, true end
 	local list = ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}
 	local byUi, cands = {}, {}
-	-- 이름 비교는 띄어쓰기 · 기호 · 앞의 "The" 를 빼고도 (새 공격대: "지하 심굴" ↔ "지하심굴", "The Barrow Deeps" ↔ "Barrow Deeps")
+	-- 이름 비교는 띄어쓰기 · 기호 · 앞의 "The" 를 빼고도 (새 공격대: 게임 이름 "지하굴" · 소개 이름 "지하 심굴", "The Barrow Deeps" ↔ "Barrow Deeps")
 	local function Norm(x)
 		if type(x) ~= "string" then return end
 		x = x:lower():gsub("^the%s+", ""):gsub("[%s%p]", "")
@@ -2363,7 +2363,7 @@ function M:MatchInstance()
 	for _, d in ipairs(list) do
 		if not d.soon then
 			local hit = (d.inst and d.inst == instID) or (name and (name == d.ko or name == d.en or name == d.groupKo))
-				or (nn and d.raid and (nn == Norm(d.ko) or nn == Norm(d.en)))
+				or (nn and d.raid and (nn == Norm(d.ko) or nn == Norm(d.en) or nn == Norm(d.ko2)))
 			if d.ui and ui and d.ui == ui then byUi[#byUi + 1] = d; hit = true end
 			if hit then cands[#cands + 1] = d end
 		end
@@ -5801,7 +5801,7 @@ local function NormName(s)
 end
 
 -------------------------------------------------------------------------------
--- 1.60.1 공격대 전리품 배우기 (learn = true: 지하 심굴 · 하이잘 정상 · 오닉시아)
+-- 1.60.1 공격대 전리품 배우기 (learn = true: 지하굴 · 하이잘 정상 · 오닉시아)
 --  포에버 공격대 전리품은 서버에 숨겨져 있어 개방 때 공개된 표가 없다 → 보스를 잡은 직후 보이는 전리품을 그 보스 것으로 기억
 --   · 시체 · 상자 전리품 창 (자료에 있는 보스 NPC, 또는 전투가 끝난 직후 처음 연 시체 = 그 보스 → NPC 번호도 기억)
 --   · 주사위(그룹 전리품) · 전리품 기록(전투 번호) · 개인 획득(전투 번호)
@@ -6525,7 +6525,7 @@ end
 -- (Dungeon.lua 는 지역 변수 200개 한도에 닿아서 M 에 둔다)
 M.PREP_SLOT_INV = { Head = 1, Neck = 2, Shoulder = 3, Back = 15, Chest = 5, Wrist = 9, Hands = 10, Legs = 7, Feet = 8,
 	["Main Hand"] = 16, ["Off Hand"] = 17, Ranged = 18 }
--- 준비물 줄 배치: 기본(소모품 5 + 보석 6 사이에 제목) · 촘촘(포에버 PvE: 소모품 11줄 · 마부 12줄을 30 간격으로 이어서,
+-- 준비물 줄 배치: 기본(소모품 5 + 보석 6 사이에 제목) · 촘촘(포에버 PvE: 소모품 11줄 · 마부 12줄을 29 간격으로 이어서,
 --  아래 안내 글 3줄이 마지막 줄과 겹치지 않게)
 function M.PrepLayout(f, compact)
 	if f.compact == compact then return end
@@ -6535,11 +6535,11 @@ function M.PrepLayout(f, compact)
 	for _, r in ipairs(f.gems) do left[#left + 1] = r end
 	for i, r in ipairs(left) do
 		r:ClearAllPoints()
-		r:SetPoint("TOPLEFT", r.x0, -(compact and (18 + (i - 1) * 30) or r.y0))
+		r:SetPoint("TOPLEFT", r.x0, -(compact and (18 + (i - 1) * 29) or r.y0))
 	end
 	for i, r in ipairs(f.ench) do
 		r:ClearAllPoints()
-		r:SetPoint("TOPLEFT", r.x0, -(compact and (18 + (i - 1) * 30) or r.y0))
+		r:SetPoint("TOPLEFT", r.x0, -(compact and (18 + (i - 1) * 29) or r.y0))
 	end
 end
 
@@ -6552,44 +6552,96 @@ function M:PaintPrepForever(f, fo)
 	for _, r in ipairs(f.cons) do rows[#rows + 1] = r end
 	for _, r in ipairs(f.gems) do rows[#rows + 1] = r end
 	local n = 0
-	local last
+	local last, lastSoon
+	local soonN = 0
 	for _, c in ipairs(fo.co or {}) do
 		n = n + 1
 		local r = rows[n]
 		if r then
+			-- c[3]: "soon" = 아직 구할 수 없음 (공격대에서 제조법 · 설계도가 나와야 함) · "alt" = 그 대신 쓸 것
 			local label = CONS_KO[c[1]] or c[1]
-			SetLine(r, c[2], label ~= last and label or "")
+			local shown = label ~= last and label or ""
+			if c[3] == "alt" and lastSoon and label == last then shown = "대체" end
+			SetLine(r, c[2], shown)
 			last = label
+			lastSoon = c[3] == "soon"
+			local dim = c[3] == "soon" or c[3] == "unk"
+			r:SetAlpha(dim and 0.5 or 1)
+			if dim then
+				soonN = soonN + 1
+				r.mark:SetText("")
+				r.label:SetText((shown ~= "" and (shown .. " · ") or "") .. (c[3] == "soon" and "아직 없음" or "획득처 미확인"))
+			elseif c[3] == "alt" and shown ~= "대체" and shown ~= "" then
+				r.label:SetText((shown ~= "" and (shown .. " · ") or "") .. "대체 (새 것은 아직 없음)")
+			end
 			-- 가방에 몇 개 있는지 (없으면 비워 둠)
-			local cnt = C_Item.GetItemCount and C_Item.GetItemCount(c[2])
+			local cnt = not dim and C_Item.GetItemCount and C_Item.GetItemCount(c[2])
 			if type(cnt) == "number" and cnt > 0 then
 				r.mark:SetText("x" .. cnt)
 				r.mark:SetTextColor(C.green[1], C.green[2], C.green[3])
 			end
 		end
 	end
+	for i = n + 1, #rows do rows[i]:SetAlpha(1) end
 	if n == 0 then SetLine(rows[1], nil, "소모품", "자료 준비 중") end
-	local e, eDone = 0, 0
+	-- 마법부여: 주장비는 한손 · 양손을 따로 (든 무기와 상관없이 · 지금 든 종류 줄에만 적용 여부)
+	local lines = {}
+	local isRogue = select(2, UnitClass("player")) == "ROGUE"
 	for _, en in ipairs(fo.en or {}) do
-		e = e + 1
-		local r = f.ench[e]
+		local w1 = en[1] == "Main Hand" and ns.GearWeaponEnch and ns.GearWeaponEnch("INVTYPE_WEAPON")
+		local w2 = w1 and not isRogue and ns.GearWeaponEnch("INVTYPE_2HWEAPON")
+		if w1 and w2 and (w1.id or w1.item) == (w2.id or w2.item) and w1.label == w2.label then
+			lines[#lines + 1] = { w = w1, loc = "both", label = "주장비 · 한손 · 양손" }
+		elseif w1 then
+			lines[#lines + 1] = { w = w1, loc = "INVTYPE_WEAPON", label = isRogue and "주장비" or "주장비 · 한손" }
+			if w2 then lines[#lines + 1] = { w = w2, loc = "INVTYPE_2HWEAPON", label = "주장비 · 양손" } end
+		else
+			lines[#lines + 1] = { en = en }
+		end
+	end
+	local e, eDone = 0, 0
+	for i, ln in ipairs(lines) do
+		local r = f.ench[i]
 		if r then
-			local slot, kind, id = en[1], en[2], en[3]
-			if kind == "item" then
-				SetLine(r, id, SLOT_KO[slot] or slot)
+			local st
+			if ln.w then
+				local w = ln.w
+				if w.item then
+					SetLine(r, w.item, ln.label)
+				else
+					local icon = w.id and ((C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(w.id)) or (GetSpellTexture and GetSpellTexture(w.id)))
+					SetLine(r, nil, ln.label, w.label or "불러오는 중…")
+					r.icon:Set(icon, 1, "")
+					r.spellID = w.id
+				end
+				if ln.loc == "both" then
+					local link = GetInventoryItemLink("player", 16)
+					local cur = link and select(4, C_Item.GetItemInfoInstant(link))
+					st = ns.GearWeaponEnchState(w, cur == "INVTYPE_2HWEAPON" and "INVTYPE_2HWEAPON" or "INVTYPE_WEAPON")
+				else
+					st = ns.GearWeaponEnchState(w, ln.loc)
+				end
+				-- 든 무기와 종류가 다른 줄은 적용 수에 넣지 않는다
+				if st then e = e + 1 end
 			else
-				-- wowf.io 마부는 효과 글("민첩성 +9")로 · 게임 주문 이름(제조법)은 마우스를 올리면 툴팁에
-				local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
-				local fx = ns.GearEnchLabel and ns.GearEnchLabel(id)
-				local icon = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id))
-				SetLine(r, nil, SLOT_KO[slot] or slot, fx or name or "불러오는 중…")
-				if not (fx or name) then self.prepMissing = true end
-				r.icon:Set(icon, 1, "")
-				r.spellID = id
+				local slot, kind, id = ln.en[1], ln.en[2], ln.en[3]
+				e = e + 1
+				if kind == "item" then
+					SetLine(r, id, SLOT_KO[slot] or slot)
+				else
+					-- wowf.io 마부는 효과 글("민첩성 +9")로 · 게임 주문 이름(제조법)은 마우스를 올리면 툴팁에
+					local name = (C_Spell and C_Spell.GetSpellName and C_Spell.GetSpellName(id)) or (GetSpellInfo and GetSpellInfo(id))
+					local fx = ns.GearEnchLabel and ns.GearEnchLabel(id)
+					local icon = (C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(id)) or (GetSpellTexture and GetSpellTexture(id))
+					SetLine(r, nil, SLOT_KO[slot] or slot, fx or name or "불러오는 중…")
+					if not (fx or name) then self.prepMissing = true end
+					r.icon:Set(icon, 1, "")
+					r.spellID = id
+				end
+				local inv = M.PREP_SLOT_INV[slot]
+				st = inv and ns.GearEnchState and ns.GearEnchState(inv, kind, id)
 			end
 			-- 지금 발린 마부와 비교: 같으면 체크 · 다르면 "다름" · 없으면 "없음"
-			local inv = M.PREP_SLOT_INV[slot]
-			local st = inv and ns.GearEnchState and ns.GearEnchState(inv, kind, id)
 			if st == "ok" then
 				r.check:Show()
 				eDone = eDone + 1
@@ -6599,16 +6651,13 @@ function M:PaintPrepForever(f, fo)
 			end
 		end
 	end
-	if e == 0 then SetLine(f.ench[1], nil, "마법부여", "자료 준비 중") end
+	if #lines == 0 then SetLine(f.ench[1], nil, "마법부여", "자료 준비 중") end
 	local st = KoStats(fo.stats)
-	-- 자연의 영약(274273~274276)은 하이잘 산 공격대 안에서만 효과
-	local natural = false
-	for _, c in ipairs(fo.co or {}) do if c[2] and c[2] >= 274273 and c[2] <= 274276 then natural = true end end
 	f.hint:SetText((st ~= "" and ("능력치: " .. st .. "\n") or "")
 		.. (e > 0 and string.format("마법부여 %d / %d 적용 · ", eDone, e) or "")
 		.. "소모품 " .. (fo.csrc or fo.psrc or "Method 포에버 공략 (1.60.1)")
 		.. (fo.esrc and (" · 마법부여 " .. fo.esrc) or "")
-		.. (natural and "\n자연의 영약은 지하 심굴 · 하이잘 정상 안에서만 효과 (밖에선 아래 영약)" or ""))
+		.. (soonN > 0 and "\n흐린 줄 = 아직 구할 수 없음 (자연의 영약: 공격대에서 조제법이 나와야 함) · 그 아래 \"대체\"를 쓰세요" or ""))
 end
 
 -------------------------------------------------------------------------------
@@ -6846,7 +6895,7 @@ function M:PaintPrep()
 	local f = p.prep
 	local spec = self.spec
 	if FOREVER then
-		for _, list in ipairs({ f.cons, f.gems, f.ench }) do for _, r in ipairs(list) do r:Hide(); r.spellID = nil end end
+		for _, list in ipairs({ f.cons, f.gems, f.ench }) do for _, r in ipairs(list) do r:Hide(); r.spellID = nil; r:SetAlpha(1) end end
 		self.prepMissing = nil
 		M.PrepLayout(f, false)
 		local pv = PrepView()

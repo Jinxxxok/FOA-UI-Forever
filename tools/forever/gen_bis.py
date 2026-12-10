@@ -175,8 +175,9 @@ if os.path.exists(wc):
         elif line.startswith('S|'):
             for k in keys: wcons[k]['src'] = line[2:]
         elif line.startswith('C|'):
-            _, t, n = line.split('|')
-            for k in keys: wcons[k]['C'].append((t, 'item', int(n)))
+            pp = line.split('|')
+            t, n, flag = pp[1], int(pp[2]), (pp[3] if len(pp) > 3 else '')
+            for k in keys: wcons[k]['C'].append((t, 'item', n, flag))
     for key, w in wcons.items():
         d = specs.setdefault(key, {'pre': [], 'alt': [], 'stats': '', 'E': [], 'C': []})
         d['C'] = w['C']
@@ -243,7 +244,7 @@ L = ['-- FOA UI · 포에버 BIS · 준비물 (자동 생성 · tools/forever/ge
      '--  아이템 번호는 각 사이트의 와우헤드 포에버 링크 · 포에버 아이템 자료(QuestieDB · ATT)와 이름 대조함',
      '--  획득처의 {n:번호|영어} NPC · {q:…} 퀘스트 · {f:…} 평판 = 게임에서 그 언어 이름으로 (번호: QuestieDB GPL-3.0 포에버 합본 · ATT 평판 목록)',
      '-- nm = 게임이 정보를 아직 안 준 아이템의 한글 이름 (wowf.io · "불러오는 중…" 대신)',
-     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · csrc = 소모품 출처 · ench = 마부 목록',
+     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 { 종류, 아이템[, soon 아직 없음 · unk 획득처 미확인 · alt 대체] } · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · csrc = 소모품 출처 · ench = 마부 목록',
      '-- PvP: Skill Capped WoW Forever PvP 장비 공략 (2026-11-19 · 공격대 전 예측 세트) · 진영 짝 · 프리미어 PvP 진영 (AllTheThings MIT)',
      'local _, ns = ...', 'ns.BIS_FOREVER = {', '\tsrc = "Method 공략",', '\tspecs = {']
 for key in sorted(specs):
@@ -272,7 +273,7 @@ for key in sorted(specs):
     als = ', '.join(f'{{ {a}, {b} }}' for a, b in alt)
     ss = ', '.join(f'[{k}] = "{esc(tokenize(v))}"' for k, v in srcs.items())
     en = ', '.join(f'{{ "{esc(e[0])}", "{e[1]}", {e[2]}' + (', 1' if len(e) > 3 and e[3] else '') + ' }' for e in d['E'])
-    co = ', '.join(f'{{ "{esc(s)}", {n} }}' for s, t, n in d['C'])
+    co = ', '.join(f'{{ "{esc(c[0])}", {c[2]}' + (f', "{c[3]}"' if len(c) > 3 and c[3] else '') + ' }' for c in d['C'])
     fr = d.get('from') or ('Method 공략' if g else '')
     ps = f', psrc = "{esc(d["psrc"])}"' if d.get('psrc') else ''
     if d.get('esrc'): ps += f', esrc = "{esc(d["esrc"])}"'

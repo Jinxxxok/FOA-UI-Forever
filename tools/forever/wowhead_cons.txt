@@ -3,13 +3,15 @@
 #  @전문화 키(FOA) … · S|출처 글 · C|종류|아이템 (공략에 적힌 순서 = 좋은 것부터 · 준비물 칸이 11줄이라 종류마다 앞의 것만 골라 11개 이하)
 #  종류: Flask 영약 · Elixir 비약 · Buff 버프(주주 · 혈투 · 저주받은 땅 등) · Food 음식 · Potion 물약 · Rune 룬(암흑 · 악마) ·
 #        PoisonMH 독(주장비) · PoisonOH 독(보조장비) · Weapon 무기 강화(숫돌 · 기름 · 주문석) · Ammo 탄약 · Other 기타
-#  자연의 영약 4종(274273~274276)은 하이잘 산 공격대(지하 심굴 · 하이잘 정상) 안에서만 효과
+#  자연의 영약 4종(274273~274276)은 하이잘 산 공격대(지하굴 · 하이잘 정상) 안에서만 효과
+#  넷째 칸: soon = 아직 구할 수 없음 (자연의 영약: 조제법이 공격대에서 나올 예정 · wowf.io 조제법 획득처 미확인 · 귀속)
+#           unk = 획득처 미확인 (두루마리) · alt = 그 대신 쓸 것 (바로 위 soon 의 대체, 또는 새 탄약(설계도 미확인) 대신 토륨 탄약)
 #  암살 · 잠행 도적 · 수양 사제 · 정기 주술사 공략은 아직 레벨업 소모품뿐이라 같은 역할 공략으로 (S 줄에 적음)
 
 @ROGUE:combat ROGUE:assassination ROGUE:subtlety
 S|Wowhead 전투 도적 (암살 · 잠행 같음)
-C|Flask|274275
-C|Flask|13510
+C|Flask|274275|soon
+C|Flask|13510|alt
 C|Elixir|13452
 C|Buff|12451
 C|Buff|12460
@@ -51,7 +53,7 @@ C|Other|10646
 @WARRIOR:prot
 S|Wowhead 방어 전사
 C|Flask|13510
-C|Flask|274275
+C|Flask|274275|soon
 C|Elixir|250329
 C|Elixir|250335
 C|Elixir|13452
@@ -77,7 +79,7 @@ C|Weapon|20747
 @PALADIN:prot
 S|Wowhead 보호 성기사
 C|Flask|13510
-C|Flask|274275
+C|Flask|274275|soon
 C|Elixir|250329
 C|Elixir|250335
 C|Elixir|13454
@@ -103,8 +105,8 @@ C|Weapon|20749
 
 @HUNTER:bm HUNTER:mm
 S|Wowhead 야수 · 사격 사냥꾼
-C|Flask|274274
-C|Flask|13511
+C|Flask|274274|soon
+C|Flask|13511|alt
 C|Elixir|13452
 C|Elixir|250341
 C|Buff|8412
@@ -112,13 +114,13 @@ C|Buff|12460
 C|Food|250072
 C|Potion|250943
 C|Weapon|20747
-C|Ammo|274387
-C|Ammo|274388
+C|Ammo|18042|alt
+C|Ammo|15997|alt
 
 @HUNTER:sv
 S|Wowhead 생존 사냥꾼
-C|Flask|274274
-C|Flask|13511
+C|Flask|274274|soon
+C|Flask|13511|alt
 C|Elixir|13452
 C|Elixir|250341
 C|Buff|8412
@@ -126,8 +128,8 @@ C|Buff|12460
 C|Food|250072
 C|Potion|250943
 C|Weapon|12404
-C|Ammo|274387
-C|Ammo|274388
+C|Ammo|18042|alt
+C|Ammo|15997|alt
 
 @PRIEST:holy PRIEST:disc
 S|Wowhead 신성 사제 (수양 같음)
@@ -171,8 +173,8 @@ C|Weapon|3824
 
 @SHAMAN:ele
 S|Wowhead 조화 드루이드 (정기 공략 대신)
-C|Flask|274273
-C|Flask|13512
+C|Flask|274273|soon
+C|Flask|13512|alt
 C|Elixir|13454
 C|Elixir|250343
 C|Elixir|250337
@@ -207,7 +209,7 @@ C|Food|13933
 C|Potion|250937
 C|Potion|13444
 C|Weapon|20750
-C|Other|277502
+C|Other|277502|unk
 
 @MAGE:fire
 S|Wowhead 화염 마법사
@@ -221,7 +223,7 @@ C|Food|13933
 C|Potion|250937
 C|Potion|13444
 C|Weapon|20750
-C|Other|277500
+C|Other|277500|unk
 
 @MAGE:frost
 S|Wowhead 냉기 마법사
@@ -235,7 +237,7 @@ C|Food|13933
 C|Potion|250937
 C|Potion|13444
 C|Weapon|20750
-C|Other|277502
+C|Other|277502|unk
 
 @WARLOCK:aff
 S|Wowhead 고통 흑마법사
@@ -281,8 +283,8 @@ C|Weapon|13701
 
 @DRUID:balance
 S|Wowhead 조화 드루이드
-C|Flask|274273
-C|Flask|13512
+C|Flask|274273|soon
+C|Flask|13512|alt
 C|Elixir|13454
 C|Elixir|250343
 C|Elixir|250337
@@ -310,7 +312,7 @@ C|Other|10646
 @DRUID:guardian
 S|Wowhead 야성(곰) 드루이드
 C|Flask|13510
-C|Flask|274275
+C|Flask|274275|soon
 C|Elixir|250329
 C|Elixir|250335
 C|Elixir|13452

@@ -310,12 +310,24 @@ local function FoDef(inv, loc)
 end
 
 -- 칸의 마법부여 목록 (무기는 한손 · 양손, 보조장비는 방패 · 한손 무기)
-local function EnchList(inv)
-	local link = GetInventoryItemLink("player", inv)
-	local loc = link and select(4, C_Item.GetItemInfoInstant(link))
+local function EnchList(inv, loc)
+	local link
+	if not loc then
+		link = GetInventoryItemLink("player", inv)
+		loc = link and select(4, C_Item.GetItemInfoInstant(link))
+	end
 	if inv == 16 then
-		if loc == "INVTYPE_2HWEAPON" then return ENCH.twohand end
-		return link and ENCH.weapon or nil
+		-- 양손 무기: 양손 전용 + 무기 마부 (한손 무기 마부도 양손 무기에 바를 수 있다)
+		if loc == "INVTYPE_2HWEAPON" then
+			if not ENCH.twohandAll then
+				local t = {}
+				for _, e in ipairs(ENCH.twohand) do t[#t + 1] = { e[1], e[2], e[3], true } end   -- 넷째 = 양손 전용
+				for _, e in ipairs(ENCH.weapon) do t[#t + 1] = e end
+				ENCH.twohandAll = t
+			end
+			return ENCH.twohandAll
+		end
+		return loc and ENCH.weapon or nil
 	elseif inv == 17 then
 		if loc == "INVTYPE_SHIELD" then return ENCH.shield end
 		if loc == "INVTYPE_WEAPON" or loc == "INVTYPE_WEAPONOFFHAND" then return ENCH.weapon end
@@ -342,13 +354,19 @@ function M:Recommend(inv)
 	local link = GetInventoryItemLink("player", inv)
 	local loc = link and select(4, C_Item.GetItemInfoInstant(link))
 	if (inv == 16 or inv == 17 or inv == 18) and not link then return nil end
+	return self:RecommendFor(inv, loc, true)
+end
+
+-- 이 칸 · 장비 종류(loc)일 때의 추천 (준비물 탭: 주장비 한손 · 양손을 따로 보여 줄 때 든 무기와 상관없이)
+--  equipped = 지금 든 무기 기준 (무기 속도를 읽는다) · 아니면 보통 속도(한손 2.6 · 양손 3.4)로 계산
+function M:RecommendFor(inv, loc, equipped)
 	local sc = ns.Score
 	local w
 	if sc then
 		local ok, ww = pcall(sc.Weights, sc)
 		if ok and type(ww) == "table" then w = ww end
 	end
-	local speed = (inv == 16 or inv == 17) and WeaponSpeed(inv) or nil
+	local speed = (inv == 16 or inv == 17) and (equipped and WeaponSpeed(inv) or (loc == "INVTYPE_2HWEAPON" and 3.4 or 2.6)) or nil
 	local schools = MySchools()
 	-- 사냥꾼 근접 무기: 무기 공격력 · 성전사 · 불타는 무기는 쓸모없다 (가중치의 무기 공격력은 원거리 무기 것)
 	local hunterMelee = (inv == 16 or inv == 17) and select(2, UnitClass("player")) == "HUNTER"
@@ -367,11 +385,12 @@ function M:Recommend(inv)
 			byKey[FxKey(e.fx)] = e
 		end
 	end
-	local clist = EnchList(inv)
+	local clist = EnchList(inv, loc)
 	for _, ce in ipairs(clist or {}) do
 		local k = FxKey(ce[3])
 		-- 양손 무기 제조법(숙련)을 한손 무기 마부에 붙이지 않게
-		if byKey[k] and (clist ~= ENCH.twohand or (byKey[k].s or ""):find("two-hand", 1, true)) then
+		local f2h = byKey[k] and (byKey[k].s or ""):find("two-hand", 1, true) ~= nil
+		if byKey[k] and ((ce[4] == true) == f2h) then
 			byKey[k].skill = byKey[k].skill or ce[2]
 		else
 			local e = { fx = ce[3], en = ce[1], skill = ce[2], from = "classic" }
@@ -522,6 +541,31 @@ ns.GearEnchState = function(inv, kind, id)
 	local short = Ch.ShortStats and Ch.ShortStats(cur)
 	return EntryApplied(cur, short, e) and "ok" or "diff"
 end
+-- 준비물 탭: 주장비 추천 (loc = INVTYPE_WEAPON 한손 · INVTYPE_2HWEAPON 양손) → { label, id, item, up = 비싼 재료로 더 센 것 글 }
+ns.GearWeaponEnch = function(loc)
+	if not FOREVER then return nil end
+	local ok, e, alt, kind = pcall(M.RecommendFor, M, 16, loc, false)
+	if not (ok and e) then return nil end
+	local row = { label = EntryLabel(e), id = e.id, item = e.item, entry = e }
+	if alt and kind == "up" then row.up = EntryLabel(alt) .. (alt.pm and (" (" .. MatName(alt.pm) .. ")") or "") end
+	return row
+end
+-- 그 추천이 지금 든 주장비 마부와 같은지 (든 무기가 그 종류일 때만: "ok" / "diff" / "none" / nil)
+ns.GearWeaponEnchState = function(row, loc)
+	if not (row and row.entry) then return nil end
+	local link = GetInventoryItemLink("player", 16)
+	if not link then return nil end
+	local cur = select(4, C_Item.GetItemInfoInstant(link))
+	if (cur == "INVTYPE_2HWEAPON") ~= (loc == "INVTYPE_2HWEAPON") then return nil end
+	local Ch = Ink.modules.Character
+	if not (Ch and Ch.ScanSlot) then return nil end
+	local okE, txt = pcall(Ch.ScanSlot, 16)
+	txt = okE and txt or nil
+	if type(txt) ~= "string" or txt == "" then return "none" end
+	local short = Ch.ShortStats and Ch.ShortStats(txt)
+	return EntryApplied(txt, short, row.entry) and "ok" or "diff"
+end
+
 ns.GearEnchLabel = function(id)
 	local B = FoData()
 	local c = B and B.ench and B.ench[id]
