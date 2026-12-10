@@ -1,0 +1,335 @@
+# Wowhead 포에버 전문화별 "Enchants & Consumables" 공략의 공격대(만렙) 소모품 (2026-12-10 받음 · 공략 갱신 12/05 전후 · 게임 1.60.1)
+#  https://www.wowhead.com/forever/guide/classes/<직업>/<전문화>/enchants-consumables-pve-<dps|tank|healer>
+#  @전문화 키(FOA) … · S|출처 글 · C|종류|아이템 (공략에 적힌 순서 = 좋은 것부터 · 준비물 칸이 11줄이라 종류마다 앞의 것만 골라 11개 이하)
+#  종류: Flask 영약 · Elixir 비약 · Buff 버프(주주 · 혈투 · 저주받은 땅 등) · Food 음식 · Potion 물약 · Rune 룬(암흑 · 악마) ·
+#        PoisonMH 독(주장비) · PoisonOH 독(보조장비) · Weapon 무기 강화(숫돌 · 기름 · 주문석) · Ammo 탄약 · Other 기타
+#  자연의 영약 4종(274273~274276)은 하이잘 산 공격대(지하 심굴 · 하이잘 정상) 안에서만 효과
+#  암살 · 잠행 도적 · 수양 사제 · 정기 주술사 공략은 아직 레벨업 소모품뿐이라 같은 역할 공략으로 (S 줄에 적음)
+
+@ROGUE:combat ROGUE:assassination ROGUE:subtlety
+S|Wowhead 전투 도적 (암살 · 잠행 같음)
+C|Flask|274275
+C|Flask|13510
+C|Elixir|13452
+C|Buff|12451
+C|Buff|12460
+C|Buff|8412
+C|Food|13932
+C|PoisonMH|8928
+C|PoisonOH|8985
+C|Potion|250943
+C|Other|7676
+
+@WARRIOR:arms
+S|Wowhead 무기 전사
+C|Flask|13510
+C|Elixir|13452
+C|Elixir|250329
+C|Buff|12451
+C|Buff|12460
+C|Buff|8410
+C|Food|20452
+C|Potion|13442
+C|Weapon|12643
+C|Weapon|12404
+C|Other|18641
+
+@WARRIOR:fury
+S|Wowhead 분노 전사
+C|Flask|13510
+C|Elixir|13452
+C|Elixir|250329
+C|Buff|12451
+C|Buff|12460
+C|Buff|8410
+C|Food|20452
+C|Potion|13442
+C|Weapon|12404
+C|Other|18641
+C|Other|10646
+
+@WARRIOR:prot
+S|Wowhead 방어 전사
+C|Flask|13510
+C|Flask|274275
+C|Elixir|250329
+C|Elixir|250335
+C|Elixir|13452
+C|Buff|12451
+C|Food|250081
+C|Potion|13455
+C|Potion|13442
+C|Weapon|12643
+C|Weapon|12404
+
+@PALADIN:holy
+S|Wowhead 신성 성기사
+C|Flask|13511
+C|Elixir|250333
+C|Elixir|250341
+C|Elixir|250337
+C|Food|249870
+C|Potion|13444
+C|Rune|20520
+C|Rune|12662
+C|Weapon|20747
+
+@PALADIN:prot
+S|Wowhead 보호 성기사
+C|Flask|13510
+C|Flask|274275
+C|Elixir|250329
+C|Elixir|250335
+C|Elixir|13454
+C|Food|250081
+C|Potion|13455
+C|Potion|13444
+C|Rune|20520
+C|Weapon|3829
+
+@PALADIN:ret
+S|Wowhead 징벌 성기사
+C|Flask|13512
+C|Elixir|21546
+C|Elixir|13454
+C|Elixir|250351
+C|Buff|8410
+C|Buff|12460
+C|Food|13933
+C|Potion|250937
+C|Potion|13444
+C|Weapon|3824
+C|Weapon|20749
+
+@HUNTER:bm HUNTER:mm
+S|Wowhead 야수 · 사격 사냥꾼
+C|Flask|274274
+C|Flask|13511
+C|Elixir|13452
+C|Elixir|250341
+C|Buff|8412
+C|Buff|12460
+C|Food|250072
+C|Potion|250943
+C|Weapon|20747
+C|Ammo|274387
+C|Ammo|274388
+
+@HUNTER:sv
+S|Wowhead 생존 사냥꾼
+C|Flask|274274
+C|Flask|13511
+C|Elixir|13452
+C|Elixir|250341
+C|Buff|8412
+C|Buff|12460
+C|Food|250072
+C|Potion|250943
+C|Weapon|12404
+C|Ammo|274387
+C|Ammo|274388
+
+@PRIEST:holy PRIEST:disc
+S|Wowhead 신성 사제 (수양 같음)
+C|Flask|13511
+C|Elixir|250333
+C|Elixir|250341
+C|Elixir|250348
+C|Food|249870
+C|Potion|13444
+C|Potion|250949
+C|Rune|20520
+C|Weapon|20747
+C|Other|18284
+
+@PRIEST:shadow
+S|Wowhead 암흑 사제
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|9264
+C|Elixir|250337
+C|Elixir|250341
+C|Food|13933
+C|Potion|250937
+C|Potion|13444
+C|Rune|20520
+C|Weapon|20750
+
+@SHAMAN:enh
+S|Wowhead 고양 주술사
+C|Flask|13512
+C|Elixir|250351
+C|Elixir|9187
+C|Elixir|13454
+C|Elixir|250341
+C|Buff|12460
+C|Buff|8410
+C|Food|13928
+C|Potion|13444
+C|Rune|12662
+C|Weapon|3824
+
+@SHAMAN:ele
+S|Wowhead 조화 드루이드 (정기 공략 대신)
+C|Flask|274273
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|250343
+C|Elixir|250337
+C|Elixir|250341
+C|Food|13935
+C|Potion|250937
+C|Potion|13444
+C|Rune|20520
+C|Weapon|20750
+
+@SHAMAN:resto
+S|Wowhead 복원 주술사
+C|Flask|13511
+C|Elixir|250333
+C|Elixir|250341
+C|Elixir|250338
+C|Buff|8424
+C|Food|249870
+C|Potion|13444
+C|Rune|20520
+C|Weapon|20747
+C|Other|18284
+
+@MAGE:arcane
+S|Wowhead 비전 마법사
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|250338
+C|Elixir|250341
+C|Buff|8423
+C|Food|13933
+C|Potion|250937
+C|Potion|13444
+C|Weapon|20750
+C|Other|277502
+
+@MAGE:fire
+S|Wowhead 화염 마법사
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|6373
+C|Elixir|250338
+C|Elixir|250341
+C|Buff|8423
+C|Food|13933
+C|Potion|250937
+C|Potion|13444
+C|Weapon|20750
+C|Other|277500
+
+@MAGE:frost
+S|Wowhead 냉기 마법사
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|17708
+C|Elixir|250338
+C|Elixir|250341
+C|Buff|8423
+C|Food|13933
+C|Potion|250937
+C|Potion|13444
+C|Weapon|20750
+C|Other|277502
+
+@WARLOCK:aff
+S|Wowhead 고통 흑마법사
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|9264
+C|Elixir|250337
+C|Buff|8423
+C|Food|13935
+C|Potion|250937
+C|Potion|13444
+C|Rune|12662
+C|Weapon|20750
+C|Weapon|13603
+
+@WARLOCK:demo
+S|Wowhead 악마 흑마법사
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|9264
+C|Elixir|6373
+C|Elixir|250337
+C|Buff|8423
+C|Food|13935
+C|Potion|250937
+C|Rune|12662
+C|Weapon|20750
+C|Weapon|13603
+
+@WARLOCK:destro
+S|Wowhead 파괴 흑마법사
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|9264
+C|Elixir|6373
+C|Elixir|250337
+C|Buff|8423
+C|Food|13935
+C|Potion|250937
+C|Rune|12662
+C|Weapon|20750
+C|Weapon|13701
+
+@DRUID:balance
+S|Wowhead 조화 드루이드
+C|Flask|274273
+C|Flask|13512
+C|Elixir|13454
+C|Elixir|250343
+C|Elixir|250337
+C|Elixir|250341
+C|Food|13935
+C|Potion|250937
+C|Potion|13444
+C|Rune|20520
+C|Weapon|20750
+
+@DRUID:feral
+S|Wowhead 야성(표범) 드루이드
+C|Elixir|13452
+C|Elixir|250341
+C|Buff|12451
+C|Buff|12460
+C|Buff|8412
+C|Food|250072
+C|Potion|13442
+C|Potion|250943
+C|Rune|12662
+C|Weapon|12643
+C|Other|10646
+
+@DRUID:guardian
+S|Wowhead 야성(곰) 드루이드
+C|Flask|13510
+C|Flask|274275
+C|Elixir|250329
+C|Elixir|250335
+C|Elixir|13452
+C|Elixir|13445
+C|Buff|12451
+C|Food|250081
+C|Potion|13455
+C|Potion|13442
+C|Other|9088
+
+@DRUID:resto
+S|Wowhead 회복 드루이드
+C|Flask|13511
+C|Elixir|250333
+C|Elixir|250341
+C|Elixir|250338
+C|Buff|8424
+C|Food|249870
+C|Potion|13444
+C|Rune|20520
+C|Weapon|20747
+C|Other|18284

@@ -162,6 +162,25 @@ if os.path.exists(we):
             ench[sid] = (slots, fx, text, int(pm) if pm else 0)
         elif p[0] == 'D':
             wdef[WKEY[p[1]]] = [(WSLOT[s], int(i)) for s, i in (x.split('=') for x in p[2].split(','))]
+# 소모품: Wowhead 전문화별 공격대 소모품 (wowhead_cons.txt) 이 있으면 공략(cons.txt) 것 대신 · 도적 독은 주장비 · 보조장비 따로
+wc = src_dir + '/wowhead_cons.txt'
+if os.path.exists(wc):
+    keys, wcons = [], {}
+    for line in open(wc, encoding='utf-8'):
+        line = line.rstrip('\n')
+        if not line or line.startswith('#'): continue
+        if line.startswith('@'):
+            keys = line[1:].split()
+            for k in keys: wcons[k] = {'C': [], 'src': ''}
+        elif line.startswith('S|'):
+            for k in keys: wcons[k]['src'] = line[2:]
+        elif line.startswith('C|'):
+            _, t, n = line.split('|')
+            for k in keys: wcons[k]['C'].append((t, 'item', int(n)))
+    for key, w in wcons.items():
+        d = specs.setdefault(key, {'pre': [], 'alt': [], 'stats': '', 'E': [], 'C': []})
+        d['C'] = w['C']
+        d['csrc'] = w['src']
 for key, lst in wdef.items():
     d = specs.setdefault(key, {'pre': [], 'alt': [], 'stats': '', 'E': [], 'C': []})
     covered = {s for s, _ in lst}
@@ -218,12 +237,13 @@ L = ['-- FOA UI · 포에버 BIS · 준비물 (자동 생성 · tools/forever/ge
      '--  (예전: MythicSim 포에버 시뮬 BIS 2026-11-22 · wowforever.be — 자료 파일은 tools/forever 에 남겨 둠)',
      '--       Method WoW Forever 공략 (2026-11-04 · 신성 · 보호 성기사 · 회복 드루이드 · 마부 · 소모품 / 11-24 전사 준비물)',
      '--       Wowhead 포에버 공략 (2026-11 · 마법사 · 징벌 성기사 · 조화 드루이드 · 정기 주술사 준비물 · 능력치 순서)',
+     '-- 소모품: Wowhead 전문화별 "Enchants & Consumables" 공격대 소모품 (2026-12-10 받음 · wowhead_cons.txt) · 도적 독은 주장비(PoisonMH) · 보조장비(PoisonOH)',
      '-- 마법부여: wowf.io 전문화별 추천 (2026-12-09 · 포에버 새 마부 · 목 · 다리 · 보조장비 포함) · wowf 에 없는 칸(머리 · 어깨 …)은 공략 것 · en 넷째 값 1 = wowf',
      '--       공략에 60 추천이 아직 없는 전문화(고양 · 복원 주술사 · 신성 사제 · 야성)는 같은 역할 공략 기준 (psrc 에 적음)',
      '--  아이템 번호는 각 사이트의 와우헤드 포에버 링크 · 포에버 아이템 자료(QuestieDB · ATT)와 이름 대조함',
      '--  획득처의 {n:번호|영어} NPC · {q:…} 퀘스트 · {f:…} 평판 = 게임에서 그 언어 이름으로 (번호: QuestieDB GPL-3.0 포에버 합본 · ATT 평판 목록)',
      '-- nm = 게임이 정보를 아직 안 준 아이템의 한글 이름 (wowf.io · "불러오는 중…" 대신)',
-     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · ench = 마부 목록',
+     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · csrc = 소모품 출처 · ench = 마부 목록',
      '-- PvP: Skill Capped WoW Forever PvP 장비 공략 (2026-11-19 · 공격대 전 예측 세트) · 진영 짝 · 프리미어 PvP 진영 (AllTheThings MIT)',
      'local _, ns = ...', 'ns.BIS_FOREVER = {', '\tsrc = "Method 공략",', '\tspecs = {']
 for key in sorted(specs):
@@ -256,6 +276,7 @@ for key in sorted(specs):
     fr = d.get('from') or ('Method 공략' if g else '')
     ps = f', psrc = "{esc(d["psrc"])}"' if d.get('psrc') else ''
     if d.get('esrc'): ps += f', esrc = "{esc(d["esrc"])}"'
+    if d.get('csrc'): ps += f', csrc = "{esc(d["csrc"])}"'
     if d.get('wgh'): ps += ', gh = { ' + ', '.join(f'[{k}] = {v}' for k, v in sorted(d['wgh'].items())) + ' }'
     L.append(f'\t\t["{key}"] = {{ from = "{esc(fr)}", stats = "{esc(d["stats"])}"{ps}, g = {{ {gs} }}, alt = {{ {als} }}, src = {{ {ss} }}, en = {{ {en} }}, co = {{ {co} }} }},')
 L.append('\t},')

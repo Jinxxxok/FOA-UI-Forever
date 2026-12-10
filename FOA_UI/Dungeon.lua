@@ -801,7 +801,7 @@ function M.FacGuide(kind, skey)
 		if id then alt[#alt + 1] = { a[1], id } end
 	end
 	for id, t in pairs(d.src or {}) do local m = Mine(id); if m then src[m] = t end end
-	local v = { from = d.from, stats = d.stats, psrc = d.psrc, g = g, alt = alt, src = src, en = d.en, co = d.co }
+	local v = { from = d.from, stats = d.stats, psrc = d.psrc, esrc = d.esrc, csrc = d.csrc, g = g, alt = alt, src = src, en = d.en, co = d.co }
 	M.facGuideCache[ck] = v
 	return v
 end
@@ -6388,6 +6388,7 @@ function M:BuildPrep(p)
 		local r = CreateFrame("Button", nil, f)
 		r:SetSize(w, 28)
 		r:SetPoint("TOPLEFT", x, -y)
+		r.x0, r.y0 = x, y
 		r.icon = ItemIcon(r, 24)
 		r.icon:SetPoint("LEFT", 0, 0)
 		r.label = Ink:Text(r, F.sans, 10, C.muted, "LEFT")
@@ -6497,7 +6498,8 @@ local function SetLine(r, id, label, name, quality)
 	r:Show()
 end
 
-local CONS_KO = { Flask = "영약", Elixir = "비약", Potion = "물약", Food = "음식", Weapon = "무기 강화", Other = "기타" }
+local CONS_KO = { Flask = "영약", Elixir = "비약", Potion = "물약", Food = "음식", Weapon = "무기 강화", Other = "기타",
+	Buff = "버프", Rune = "룬", PoisonMH = "독 · 주장비", PoisonOH = "독 · 보조장비", Ammo = "탄약" }
 local SLOT_KO = { Head = "머리", Neck = "목", Shoulder = "어깨", Back = "등", Chest = "가슴", Wrist = "손목", Hands = "손",
 	Legs = "다리", Feet = "발", ["Main Hand"] = "주장비", ["Off Hand"] = "보조장비", Ranged = "원거리" }
 local STAT_KO = {
@@ -6523,7 +6525,26 @@ end
 -- (Dungeon.lua 는 지역 변수 200개 한도에 닿아서 M 에 둔다)
 M.PREP_SLOT_INV = { Head = 1, Neck = 2, Shoulder = 3, Back = 15, Chest = 5, Wrist = 9, Hands = 10, Legs = 7, Feet = 8,
 	["Main Hand"] = 16, ["Off Hand"] = 17, Ranged = 18 }
+-- 준비물 줄 배치: 기본(소모품 5 + 보석 6 사이에 제목) · 촘촘(포에버 PvE: 소모품 11줄 · 마부 12줄을 30 간격으로 이어서,
+--  아래 안내 글 3줄이 마지막 줄과 겹치지 않게)
+function M.PrepLayout(f, compact)
+	if f.compact == compact then return end
+	f.compact = compact
+	local left = {}
+	for _, r in ipairs(f.cons) do left[#left + 1] = r end
+	for _, r in ipairs(f.gems) do left[#left + 1] = r end
+	for i, r in ipairs(left) do
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", r.x0, -(compact and (18 + (i - 1) * 30) or r.y0))
+	end
+	for i, r in ipairs(f.ench) do
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", r.x0, -(compact and (18 + (i - 1) * 30) or r.y0))
+	end
+end
+
 function M:PaintPrepForever(f, fo)
+	M.PrepLayout(f, true)
 	f.h1:SetText("소모품")
 	f.h3:SetText("마법부여")
 	f.h2:SetText("")
@@ -6539,6 +6560,12 @@ function M:PaintPrepForever(f, fo)
 			local label = CONS_KO[c[1]] or c[1]
 			SetLine(r, c[2], label ~= last and label or "")
 			last = label
+			-- 가방에 몇 개 있는지 (없으면 비워 둠)
+			local cnt = C_Item.GetItemCount and C_Item.GetItemCount(c[2])
+			if type(cnt) == "number" and cnt > 0 then
+				r.mark:SetText("x" .. cnt)
+				r.mark:SetTextColor(C.green[1], C.green[2], C.green[3])
+			end
 		end
 	end
 	if n == 0 then SetLine(rows[1], nil, "소모품", "자료 준비 중") end
@@ -6574,10 +6601,14 @@ function M:PaintPrepForever(f, fo)
 	end
 	if e == 0 then SetLine(f.ench[1], nil, "마법부여", "자료 준비 중") end
 	local st = KoStats(fo.stats)
+	-- 자연의 영약(274273~274276)은 하이잘 산 공격대 안에서만 효과
+	local natural = false
+	for _, c in ipairs(fo.co or {}) do if c[2] and c[2] >= 274273 and c[2] <= 274276 then natural = true end end
 	f.hint:SetText((st ~= "" and ("능력치: " .. st .. "\n") or "")
 		.. (e > 0 and string.format("마법부여 %d / %d 적용 · ", eDone, e) or "")
-		.. "자료: " .. (fo.psrc or "Method 포에버 공략 (1.60.1)")
-		.. (fo.esrc and (" · 마법부여 " .. fo.esrc) or ""))
+		.. "소모품 " .. (fo.csrc or fo.psrc or "Method 포에버 공략 (1.60.1)")
+		.. (fo.esrc and (" · 마법부여 " .. fo.esrc) or "")
+		.. (natural and "\n자연의 영약은 지하 심굴 · 하이잘 정상 안에서만 효과 (밖에선 아래 영약)" or ""))
 end
 
 -------------------------------------------------------------------------------
@@ -6817,6 +6848,7 @@ function M:PaintPrep()
 	if FOREVER then
 		for _, list in ipairs({ f.cons, f.gems, f.ench }) do for _, r in ipairs(list) do r:Hide(); r.spellID = nil end end
 		self.prepMissing = nil
+		M.PrepLayout(f, false)
 		local pv = PrepView()
 		if p.prepSeg then
 			for _, b in ipairs(p.prepSeg.btns) do
