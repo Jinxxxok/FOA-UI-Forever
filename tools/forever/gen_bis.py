@@ -244,7 +244,7 @@ L = ['-- FOA UI · 포에버 BIS · 준비물 (자동 생성 · tools/forever/ge
      '--  아이템 번호는 각 사이트의 와우헤드 포에버 링크 · 포에버 아이템 자료(QuestieDB · ATT)와 이름 대조함',
      '--  획득처의 {n:번호|영어} NPC · {q:…} 퀘스트 · {f:…} 평판 = 게임에서 그 언어 이름으로 (번호: QuestieDB GPL-3.0 포에버 합본 · ATT 평판 목록)',
      '-- nm = 게임이 정보를 아직 안 준 아이템의 한글 이름 (wowf.io · "불러오는 중…" 대신)',
-     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 { 종류, 아이템[, soon 아직 없음 · unk 획득처 미확인 · alt 대체] } · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · csrc = 소모품 출처 · ench = 마부 목록',
+     '-- from = 이 전문화 장비 목록 출처 · g = BIS { [칸] = 아이템 } · gh = 호드 BIS (다른 칸만) · alt = 대체 { 칸, 아이템 } (공략 순서) · src = 획득처 ([A]/[H] = 그 진영 조각) · en = 마부 { 칸, 종류, 번호[, 1 = wowf] } · co = 소모품 { 종류, 아이템[, soon 아직 없음 · unk 획득처 미확인 · alt 대체] } · psrc = 준비물 출처(없으면 Method) · esrc = 마부 출처 · csrc = 소모품 출처 · ench = 마부 목록 · csrcs = 소모품 획득처 (wowf.io)',
      '-- PvP: Skill Capped WoW Forever PvP 장비 공략 (2026-11-19 · 공격대 전 예측 세트) · 진영 짝 · 프리미어 PvP 진영 (AllTheThings MIT)',
      'local _, ns = ...', 'ns.BIS_FOREVER = {', '\tsrc = "Method 공략",', '\tspecs = {']
 for key in sorted(specs):
@@ -369,6 +369,16 @@ L.append('\tnm = { ' + ', '.join(f'[{k}] = "{esc(v)}"' for k, v in sorted(nm.ite
 def luafx(fx):
     if not fx: return '{}'
     return '{ ' + ', '.join((f'{k} = "{v}"' if isinstance(v, str) else f'{k} = {v}') for k, v in sorted(fx.items())) + ' }'
+# 준비물 소모품 획득처 (wowf.io 아이템 도감 · wowf_cons_src.txt) · " || " 로 여럿 · * = FOA 메모
+cs = src_dir + '/wowf_cons_src.txt'
+if os.path.exists(cs):
+    L.append('\tcsrcs = {')
+    for line in open(cs, encoding='utf-8'):
+        line = line.rstrip('\n')
+        if not line or line.startswith('#'): continue
+        i, t = line.split('|', 1)
+        L.append(f'\t\t[{int(i)}] = "{esc(t)}",')
+    L.append('\t},')
 if ench:
     L.append('\tench = {')
     for sid, (sl, fx, text, pm) in sorted(ench.items()):

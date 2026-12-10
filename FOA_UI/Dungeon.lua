@@ -6411,6 +6411,8 @@ function M:BuildPrep(p)
 			if self.itemID then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
 				GameTooltip:SetItemByID(self.itemID)
+				-- 준비물 소모품: 구하는 곳 (획득처 · 제조법 상인 · 경매장 값)
+				if self.consID and self.consID == self.itemID then pcall(M.ConsTip, M, self.itemID, self.consFlag, GameTooltip) end
 				GameTooltip:Show()
 			elseif self.spellID then
 				GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
@@ -6525,6 +6527,73 @@ end
 -- (Dungeon.lua 는 지역 변수 200개 한도에 닿아서 M 에 둔다)
 M.PREP_SLOT_INV = { Head = 1, Neck = 2, Shoulder = 3, Back = 15, Chest = 5, Wrist = 9, Hands = 10, Legs = 7, Feet = 8,
 	["Main Hand"] = 16, ["Off Hand"] = 17, Ranged = 18 }
+-- 준비물 소모품 툴팁: 구하는 곳 (wowf.io 아이템 도감 획득처 + FOA 제조법 상인 · 출처 + 경매장 값)
+function M:ConsTip(id, flag, tt)
+	tt:AddLine(" ")
+	tt:AddLine("|cffFFF468FOA|r  구하는 곳", 1, 1, 1)
+	if flag == "soon" then
+		tt:AddLine("아직 구할 수 없어요 · 바로 아래 \"대체\"를 쓰세요", 1, 0.45, 0.35)
+	elseif flag == "unk" then
+		tt:AddLine("어디서 나오는지 아직 확인되지 않았어요", 1, 0.72, 0.35)
+	elseif flag == "alt" then
+		tt:AddLine("새 소모품을 아직 못 구해서 쓰는 대체품이에요", 0.7, 0.72, 0.75)
+	end
+	local B = ns.BIS_FOREVER
+	local s = B and B.csrcs and B.csrcs[id]
+	local horde = UnitFactionGroup and UnitFactionGroup("player") == "Horde"
+	local mine, other = horde and "호드" or "얼라이언스", horde and "얼라이언스" or "호드"
+	local prof
+	if s then
+		for part in (s .. " || "):gmatch("(.-) || ") do
+			if part ~= "" and not part:find("(" .. other .. ")", 1, true) then
+				local head = part:sub(1, 1)
+				local memo, learn = head == "*", head == "@"
+				local txt = (memo or learn) and part:sub(2) or (part:gsub("%(" .. mine .. "%)", ""))
+				if learn then
+					Ink.TipLine(tt, "제조법 배우는 곳: " .. txt, 0.7, 0.72, 0.75)
+				elseif memo then
+					Ink.TipLine(tt, txt, 0.89, 0.75, 0.48)
+				else
+					Ink.TipLine(tt, txt, 0.96, 0.95, 0.9)
+					prof = prof or txt:match("^(%S+) 제조법")
+				end
+			end
+		end
+	end
+	-- 만드는 것: 제조법을 어디서 배우나 (상인 판매면 어디 · 얼마 · 숙련 · 아니면 드랍 · 퀘스트 · 훈련사)
+	if prof then
+		if not M.craftOf then
+			M.craftOf = {}
+			for sp, it in pairs(ns.CRAFT_ITEM or {}) do if not M.craftOf[it] then M.craftOf[it] = sp end end
+		end
+		local sp = M.craftOf[id]
+		local r = sp and self:RecipeFor(sp)
+		local P = Ink.modules.Professions
+		if r then
+			local x = P and P.PickVendor and P.PickVendor(r)
+			local rname = C_Item.GetItemNameByID and C_Item.GetItemNameByID(r.item)
+			if not rname and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, r.item) end
+			Ink.TipLine(tt, "제조법: " .. (rname or "상인 판매 제조법") .. (r.req and r.req > 0 and ("  ·  " .. prof .. " " .. r.req .. " 필요") or ""), 0.96, 0.95, 0.9)
+			if x and P.VendorText then
+				local who, where, cost = P.VendorText(x)
+				tt:AddDoubleLine(who or "상인", cost or "", 1, 0.82, 0.32, 1, 1, 1)
+				if where and where ~= "" then tt:AddLine(where, 0.7, 0.72, 0.75) end
+			end
+		else
+			local e = sp and self:RecipeSrc(sp)
+			if e then self:RecipeSrcTooltip(e, prof, tt) end
+		end
+	end
+	-- FOA 획득처 자료(던전 · 상인 · 월드 드랍)
+	local more = ns.ItemSourceText and ns.ItemSourceText(id)
+	if more and not s then Ink.TipLine(tt, more, 0.96, 0.95, 0.9) end
+	if not (s or more) then tt:AddLine("획득처 자료가 없어요 · 경매장을 확인하세요", 0.7, 0.72, 0.75) end
+	if prof and flag ~= "soon" then tt:AddLine("직접 못 만들면 경매장 · " .. prof .. " 제작 의뢰", 0.56, 0.58, 0.61) end
+	local price = ns.AHPrice and ns.AHPrice(id)
+	local A = Ink.modules.AHPrice
+	if price and A and A.Money then tt:AddDoubleLine("경매장 최저가", A.Money(price), 0.7, 0.72, 0.75, 1, 1, 1) end
+end
+
 -- 준비물 줄 배치: 기본(소모품 5 + 보석 6 사이에 제목) · 촘촘(포에버 PvE: 소모품 11줄 · 마부 12줄을 29 간격으로 이어서,
 --  아래 안내 글 3줄이 마지막 줄과 겹치지 않게)
 function M.PrepLayout(f, compact)
@@ -6555,9 +6624,11 @@ function M:PaintPrepForever(f, fo)
 	local last, lastSoon
 	local soonN = 0
 	for _, c in ipairs(fo.co or {}) do
-		n = n + 1
-		local r = rows[n]
+		-- 게임 자료에 없는 아이템(포에버에서 빠진 것)은 건너뛴다 (안 그러면 영원히 "불러오는 중")
+		local r = C_Item.GetItemInfoInstant(c[2]) and rows[n + 1]
 		if r then
+			n = n + 1
+			r.consID, r.consFlag = c[2], c[3]
 			-- c[3]: "soon" = 아직 구할 수 없음 (공격대에서 제조법 · 설계도가 나와야 함) · "alt" = 그 대신 쓸 것
 			local label = CONS_KO[c[1]] or c[1]
 			local shown = label ~= last and label or ""
@@ -6895,7 +6966,7 @@ function M:PaintPrep()
 	local f = p.prep
 	local spec = self.spec
 	if FOREVER then
-		for _, list in ipairs({ f.cons, f.gems, f.ench }) do for _, r in ipairs(list) do r:Hide(); r.spellID = nil; r:SetAlpha(1) end end
+		for _, list in ipairs({ f.cons, f.gems, f.ench }) do for _, r in ipairs(list) do r:Hide(); r.spellID = nil; r.consID = nil; r:SetAlpha(1) end end
 		self.prepMissing = nil
 		M.PrepLayout(f, false)
 		local pv = PrepView()
