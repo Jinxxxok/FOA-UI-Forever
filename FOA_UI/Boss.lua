@@ -379,6 +379,7 @@ local SAMPLES = {
 	{ "흩어지세요! 화염 폭풍", 135807, false },
 	{ "탱커 교대: 공허 일격", 136222, false },
 	{ "곧 전멸기: 어둠의 심연", 136201, true },
+	{ "깊은 숨결", 135808, true, "옆으로 피하세요 · 머리 앞 일직선" },
 }
 function M:SetTest(on)
 	self.testing = on
@@ -391,7 +392,7 @@ function M:SetTest(on)
 				M.testNext = GetTime() + 4
 				i = i % #SAMPLES + 1
 				local s = SAMPLES[i]
-				M:ShowWarning({ iconFileID = s[2], isDeadly = s[3], duration = 3 }, s[1])
+				M:ShowWarning({ iconFileID = s[2], isDeadly = s[3], duration = 3, tag = s[4] }, s[1])
 			end
 		end)
 	else
@@ -567,16 +568,119 @@ end
 
 function M:OnBossEmote(text, who)
 	if not self:FallbackOn() or type(text) ~= "string" then return end
+	local secret = issecretvalue and issecretvalue(text)
 	local ok, msg = pcall(string.format, text, who or "")
 	if not ok then msg = text end
-	msg = msg:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	if not (issecretvalue and issecretvalue(msg)) then
+		msg = msg:gsub("|T.-|t", ""):gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", "")
+	elseif secret then
+		msg = text -- 비공개 문구는 고치지 못하니 그대로 글자에 넘긴다
+	end
 	self:ShowWarning({ duration = 4, isDeadly = true, noIcon = true }, msg)
 	pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
 end
 
+-------------------------------------------------------------------------------
+-- 오닉시아 깊은 숨결: "오닉시아가 숨을 크게 들이쉽니다..." 감정 표현이 뜨는 그 순간 큰 경고 + 경고음 두 번
+--  이 문구는 보스 감정 표현(RAID_BOSS_EMOTE)이 아니라 몬스터 감정 표현(CHAT_MSG_MONSTER_EMOTE)으로 와서
+--  예전엔 FOA 가 못 들었다. 문구가 공개면 글자로 알아보고, 전투 중 비공개로 오면
+--  오닉시아의 둥지 안 · 전투 중 몬스터 감정 표현은 숨결뿐이라 그것으로 본다.
+--  조사 기록: Ink.db.bossProbe.emote = { [이벤트] = { 공개, 비공개 } } · 공개 문구 견본 10개 (emoteText)
+-------------------------------------------------------------------------------
+local BREATH_KEYS = { "숨을 크게 들이", "깊은 숨", "deep breath" }
+
+local function InOnyxia()
+	local ok, name, _, _, _, _, _, _, id = pcall(GetInstanceInfo)
+	if not ok then return false end
+	id = plain(id)
+	if id == 249 then return true end
+	name = plain(name)
+	return type(name) == "string" and (name:find("오닉시아", 1, true) or name:find("Onyxia", 1, true)) and true or false
+end
+M.InOnyxia = InOnyxia
+
+function M:EmoteProbe(event, text, secret)
+	local p = Ink.db.bossProbe
+	if type(p) ~= "table" then return end
+	p.emote = p.emote or {}
+	local t = p.emote[event]
+	if not t then t = { 0, 0 }; p.emote[event] = t end
+	t[secret and 2 or 1] = t[secret and 2 or 1] + 1
+	if not secret and type(text) == "string" and IsInInstance() then
+		p.emoteText = p.emoteText or {}
+		if #p.emoteText < 10 then
+			p.emoteText[#p.emoteText + 1] = date("%m-%d %H:%M") .. "|" .. (GetRealZoneText and GetRealZoneText() or "") .. "|" .. event .. "|" .. text
+		end
+	end
+end
+
+-- 화면 가장자리 주황빛 세 번 (깊은 숨결 · 저체력 테두리와 같은 그림)
+function M:EdgePulse()
+	local v = self.edge
+	if not v then
+		v = CreateFrame("Frame", nil, UIParent)
+		v:SetAllPoints()
+		v:SetFrameStrata("BACKGROUND")
+		v:SetFrameLevel(1)
+		v:EnableMouse(false)
+		v.tex = v:CreateTexture(nil, "BACKGROUND")
+		v.tex:SetAllPoints()
+		v.tex:SetTexture("Interface\\AddOns\\FOA_UI\\Media\\Textures\\Vignette")
+		v.tex:SetVertexColor(1, 0.45, 0.12, 1)
+		v:SetAlpha(0)
+		local ag = v:CreateAnimationGroup()
+		for i = 1, 3 do
+			local a = ag:CreateAnimation("Alpha")
+			a:SetFromAlpha(0); a:SetToAlpha(0.95); a:SetDuration(0.2); a:SetOrder(i * 2 - 1); a:SetSmoothing("OUT")
+			local b = ag:CreateAnimation("Alpha")
+			b:SetFromAlpha(0.95); b:SetToAlpha(0); b:SetDuration(0.5); b:SetOrder(i * 2); b:SetSmoothing("IN")
+		end
+		ag:SetScript("OnFinished", function() v:SetAlpha(0); v:Hide() end)
+		v.ag = ag
+		self.edge = v
+	end
+	v:Show()
+	v.ag:Stop()
+	v.ag:Play()
+end
+
+function M:BreathAlert()
+	local now = GetTime()
+	if now - (self.lastBreathAt or 0) < 4 then return end -- 같은 문구가 여러 알림으로 겹쳐 온다
+	self.lastBreathAt = now
+	local icon = 135808
+	pcall(function() icon = C_Spell.GetSpellTexture(17086) or icon end)
+	self:ShowWarning({ iconFileID = icon, isDeadly = true, duration = 5, tag = "옆으로 피하세요 · 머리 앞 일직선" }, "깊은 숨결")
+	pcall(self.EdgePulse, self)
+	local snd = (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959
+	pcall(PlaySound, snd, "Master")
+	C_Timer.After(0.45, function() pcall(PlaySound, snd, "Master") end)
+end
+
+function M:OnEmote(event, text, who)
+	if Ink.db.bossMod == false or Ink.db.bossBreath == false then
+		if event ~= "CHAT_MSG_MONSTER_EMOTE" then self:OnBossEmote(text, who) end
+		return
+	end
+	local secret = issecretvalue and issecretvalue(text) or false
+	pcall(self.EmoteProbe, self, event, text, secret)
+	local breath = false
+	if secret then
+		breath = InCombatLockdown() and InOnyxia()
+	elseif type(text) == "string" then
+		local low = text:lower()
+		for _, k in ipairs(BREATH_KEYS) do
+			if low:find(k, 1, true) then breath = true break end
+		end
+	end
+	if breath then return self:BreathAlert() end
+	-- 그 밖의 몬스터 감정 표현은 일반 몹도 많이 쓰니 보스 감정 표현만 경고로
+	if event ~= "CHAT_MSG_MONSTER_EMOTE" then self:OnBossEmote(text, who) end
+end
+
 function M:InitFallback(e)
 	for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "RAID_BOSS_EMOTE",
-		"CHAT_MSG_RAID_BOSS_EMOTE", "ENCOUNTER_START", "ENCOUNTER_END", "ENCOUNTER_WARNING",
+		"CHAT_MSG_RAID_BOSS_EMOTE", "CHAT_MSG_MONSTER_EMOTE", "ENCOUNTER_START", "ENCOUNTER_END", "ENCOUNTER_WARNING",
 		"ENCOUNTER_TIMELINE_EVENT_ADDED", "PLAYER_ENTERING_WORLD", "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED",
 		"PLAYER_REGEN_DISABLED" }) do
 		pcall(e.RegisterEvent, e, ev)
@@ -590,11 +694,15 @@ function M:FallbackEvent(event, a1, a2, a3)
 		self:OnBossCast(a1, true, a3)
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		self.pullAt = GetTime()
-	elseif event == "RAID_BOSS_EMOTE" or event == "CHAT_MSG_RAID_BOSS_EMOTE" then
-		local now = GetTime()
-		if now - (self.lastEmoteAt or 0) < 0.5 then return end -- 두 알림이 같이 온다
-		self.lastEmoteAt = now
-		self:OnBossEmote(a1, a2)
+	elseif event == "RAID_BOSS_EMOTE" or event == "CHAT_MSG_RAID_BOSS_EMOTE" or event == "CHAT_MSG_MONSTER_EMOTE" then
+		-- 몬스터 감정 표현은 전투 밖에서도 흔해서, 인스턴스 안에서만 본다
+		if event == "CHAT_MSG_MONSTER_EMOTE" and not IsInInstance() then return end
+		if event ~= "CHAT_MSG_MONSTER_EMOTE" then
+			local now = GetTime()
+			if now - (self.lastEmoteAt or 0) < 0.5 then return end -- 두 알림이 같이 온다 (숨결은 BreathAlert 가 따로 거른다)
+			self.lastEmoteAt = now
+		end
+		self:OnEmote(event, a1, a2)
 	elseif event == "ENCOUNTER_WARNING" or event == "ENCOUNTER_TIMELINE_EVENT_ADDED" then
 		self.blizzActive = true
 	elseif event == "ENCOUNTER_START" then
@@ -647,7 +755,7 @@ function M:Init()
 	self:InitFallback(e)
 	e:SetScript("OnEvent", function(_, event, a1, a2, a3)
 		pcall(M.FallbackEvent, M, event, a1, a2, a3)
-		if event:find("^UNIT_SPELLCAST") or event:find("BOSS_EMOTE") or event == "PLAYER_REGEN_DISABLED" then return end
+		if event:find("^UNIT_SPELLCAST") or event:find("EMOTE") or event == "PLAYER_REGEN_DISABLED" then return end
 		if event == "ENCOUNTER_WARNING" then
 			pcall(M.OnWarning, M, a1)
 		elseif event == "PLAYER_ENTERING_WORLD" or event == "ENCOUNTER_TIMELINE_VIEW_ACTIVATED" then

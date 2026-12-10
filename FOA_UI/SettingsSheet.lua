@@ -580,6 +580,7 @@ function M:BuildRegistry()
 				SW("bossMod", "보스 알림", "패턴 타이머 · 경고", { reload = true, hud = { "bossWarn", "bossBars" } }),
 				SW("bossSound", "보스 시전 소리", "블리자드 보스 정보가 없는 던전에서 보스가 기술을 쓸 때 경고음", { dep = "bossMod" }),
 				SW("bossTarget", "보스 시전 대상", "보스가 기술을 쓰는 동안 그 대상(예: 오닉시아 화염구)을 경고 아래에 · 나면 붉은 빛", { dep = "bossMod" }),
+				SW("bossBreath", "오닉시아 깊은 숨결", "\"숨을 크게 들이쉽니다\" 문구가 뜨는 순간 큰 경고 · 경고음 두 번 · 화면 가장자리 주황빛", { dep = "bossMod" }),
 			} },
 		},
 		fx = {
