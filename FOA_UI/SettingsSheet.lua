@@ -398,6 +398,8 @@ function M:BuildRegistry()
 			{ t = "파티 · 레이드", rows = {
 				SW("party", "파티 프레임", "FOA 파티 프레임", { reload = true, hud = "party" }),
 				SW("raid", "레이드 프레임", "FOA 레이드 프레임", { reload = true, hud = "raid" }),
+				SW("groupCD", "차단 · 생존기 쿨", "파티원의 차단 · 생존기 · 공생기 재사용 대기시간 · 파티 칸은 오른쪽에 늘 · 공격대 칸은 대기 중인 것만 왼쪽 아래 · FOA 쓰는 사람끼리는 전투 중에도 정확",
+					{ apply = function() call("Group", "CDRefreshAll") end }),
 			} },
 			{ t = "정보 막대", rows = {
 				SW("xp", "경험치 바", "얇은 FOA 경험치 바", { reload = true, hud = "xp" }),

@@ -814,9 +814,17 @@ function FX.AttachMember(f)
 	r2:SetToAlpha(0)
 	f.fxTop, f.fxVeil, f.fxVeilIn, f.fxVeilOut, f.fxRise = top, veil, vin, vout, rg
 	-- 전투 준비 확인 표시 (프레임 오른쪽 바깥)
-	local rc = CreateFrame("Frame", nil, top)
-	rc:SetSize(22, 22)
-	rc:SetPoint("LEFT", f, "RIGHT", 10, 8)
+	FX.AttachReady(f, top, 22, "LEFT", f, "RIGHT", 10, 8)
+end
+
+-- 전투 준비 확인 표시: 원판 + 고리 + 체크/엑스/모래시계 (파티 칸은 오른쪽 바깥 · 공격대 칸은 가운데)
+function FX.AttachReady(f, parent, size, ...)
+	if f.fxReady then return f.fxReady end
+	local rc = CreateFrame("Frame", nil, parent)
+	rc:SetSize(size, size)
+	rc:SetPoint(...)
+	rc:SetFrameLevel(parent:GetFrameLevel() + 3)
+	rc:EnableMouse(false)
 	rc.disc = rc:CreateTexture(nil, "BACKGROUND")
 	rc.disc:SetTexture(Ink.tex.disc)
 	rc.disc:SetAllPoints()
@@ -825,7 +833,8 @@ function FX.AttachMember(f)
 	rc.ring:SetTexture(Ink.tex.ring)
 	rc.ring:SetAllPoints()
 	rc.icon = rc:CreateTexture(nil, "ARTWORK")
-	rc.icon:SetSize(13, 13)
+	local isz = math.floor(size * 0.6 + 0.5)
+	rc.icon:SetSize(isz, isz)
 	rc.icon:SetPoint("CENTER")
 	local pop = Anim(rc)
 	local ps = A(pop, "Scale", 0.25, "OUT")
@@ -839,10 +848,11 @@ function FX.AttachMember(f)
 	local fo = A(rc.fade, "Alpha", 0.6, "IN")
 	fo:SetFromAlpha(1)
 	fo:SetToAlpha(0)
-	rc.fade:SetScript("OnFinished", function() rc:Hide() end)
+	rc.fade:SetScript("OnFinished", function() rc:Hide(); rc.status = nil end)
 	rc.wait = FX.Breathe(rc.icon, 0.35, 1, 0.6)
 	rc:Hide()
 	f.fxReady = rc
+	return rc
 end
 
 function FX.MemberDead(f, dead)
@@ -872,8 +882,9 @@ local READY = {
 function FX.MemberReady(f, status, delay)
 	local rc = f.fxReady
 	if not rc then return end
-	if not status or not FX.on("readyCheck") then rc.wait:Stop(); rc.fade:Stop(); rc:Hide() return end
+	if not status or not FX.on("readyCheck") then rc.wait:Stop(); rc.fade:Stop(); rc:Hide(); rc.status = nil return end
 	local d = READY[status] or READY.waiting
+	rc.status = status
 	local col = C[d[2]]
 	local function show()
 		rc.fade:Stop()

@@ -273,6 +273,7 @@ function M:UpdateParty(f)
 	self:UpdatePartyRange(f)
 	UpdateTargetMark(f)
 	UpdateRaidIcon(f)
+	if self.CDPaint then pcall(self.CDPaint, self, f) end
 end
 
 function M:UpdatePartyHealth(f)
@@ -486,6 +487,9 @@ local function BuildRaidVisual(f)
 	RaidIcon(f, f.top, 14)
 	f.ricon:SetPoint("TOP", f, "TOP", 0, -3)
 	TargetMark(f, true)
+	f.cdRaid = true
+	-- 전투 준비 확인 표시 (칸 가운데)
+	if ns.FX and ns.FX.AttachReady then pcall(ns.FX.AttachReady, f, f.top, 18, "CENTER", f, "CENTER", 0, -2) end
 end
 
 -- 직업색 → 35% 미만이면 빨강 (secret 체력에도 안전한 곡선)
@@ -574,6 +578,7 @@ function M:UpdateRaid(f)
 	end
 	local inRange = UnitInRange(u)
 	if f.SetAlphaFromBoolean and inRange ~= nil then safe(f.SetAlphaFromBoolean, f, inRange, 1, 0.4) else f:SetAlpha(1) end
+	if self.CDPaint then pcall(self.CDPaint, self, f) end
 end
 
 -------------------------------------------------------------------------------
@@ -700,6 +705,7 @@ function M:BuildPreview()
 		f:SetSize(P_W, P_H)
 		f:SetPoint("TOPLEFT", 0, -(i - 1) * (P_H + P_GAP))
 		f.isPreview = true
+		f.cdDemoCls = d[2]
 		BuildPartyVisual(f)
 		local cc = FAKE_CLASS[d[2]]
 		f.name:SetText(d[1]); f.name:SetTextColor(cc[1], cc[2], cc[3])
@@ -741,6 +747,7 @@ function M:BuildPreview()
 	self.raidPreviewFrame = rv
 	self:PlaceRaidPreview()
 	rv:SetSize(8 * (R_W + R_COLGAP), 5 * (R_H + R_GAP))
+	rv.cells = {}
 	local roster = {
 		{ "WARRIOR", 8 }, { "PRIEST", 6 }, { "PALADIN", 4 }, { "DRUID", 4 }, { "MAGE", 6 }, { "WARLOCK", 5 }, { "ROGUE", 4 }, { "HUNTER", 3 },
 	}
@@ -758,6 +765,8 @@ function M:BuildPreview()
 		local cls = list[i]
 		local cc = FAKE_CLASS[cls]
 		local sp = special[i]
+		rv.cells[i] = f
+		f.cdDemoCls = cls
 		local hp = (sp == "dead" or sp == "off") and 0 or (type(sp) == "number" and sp > 4 and sp) or (i % 4 == 0 and 100 or ((i * 37) % 55) + 45)
 		f.name:SetText(names[i]); f.name:SetTextColor(cc[1], cc[2], cc[3])
 		f.hp:SetValue(hp / 100); f.line:SetValue(hp / 100)
@@ -802,6 +811,7 @@ function M:SetTest(on)
 	local which = cfg and cfg.testGroup or "party"
 	self.preview.party:SetShown(on and Ink.db.party and which == "party")
 	self.preview.raid:SetShown(on and Ink.db.raid and which == "raid")
+	if on and self.CDDemoAll then pcall(self.CDDemoAll, self) end
 	self:PreviewFX(on)
 end
 
@@ -820,9 +830,12 @@ function M:PreviewFX(on)
 			f.fxWasDead = nil
 			fx.TrailFake(f.hp, BASE_HP[i])
 		end
+		for _, f in ipairs(self.preview and self.preview.raid.cells or {}) do fx.MemberReady(f, nil) end
 		return
 	end
+	local cells = self.preview and self.preview.raid.cells or {}
 	local lastHit, lastDeath, lastReady, dead = 0, 0, -99, false
+	local lastReadyR, lastCD = -99, GetTime()
 	Ink:Loop("groupFX", function()
 		local now = GetTime()
 		for _, f in ipairs(members) do
@@ -868,22 +881,601 @@ function M:PreviewFX(on)
 			lastReady = -99
 			for _, f in ipairs(members) do fx.MemberReady(f, nil) end
 		end
+		-- 공격대 예시: 전투 준비 확인 (6 사망 · 14 오프는 끝까지 답이 없어 "준비 안 됨" · 27 거절)
+		local rvShown = M.preview and M.preview.raid:IsShown()
+		if rvShown and fx.demoOn("readyCheck") and now - lastReadyR > 8 then
+			lastReadyR = now
+			for i, f in ipairs(cells) do fx.MemberReady(f, "waiting", (i - 1) * 0.015) end
+			for i, f in ipairs(cells) do
+				if i ~= 6 and i ~= 14 then
+					C_Timer.After(0.9 + (i % 9) * 0.22 + math.floor(i / 9) * 0.07, function()
+						if M.testing and fx.demoOn("readyCheck") then fx.MemberReady(f, i == 27 and "notready" or "ready") end
+					end)
+				end
+			end
+			C_Timer.After(4.2, function()
+				if not M.testing then return end
+				for _, f in ipairs(cells) do
+					if f.fxReady and f.fxReady.status == "waiting" then fx.MemberReady(f, "notready") end
+					fx.MemberReadyEnd(f, 1.2)
+				end
+			end)
+		elseif not (rvShown and fx.demoOn("readyCheck")) and lastReadyR > 0 then
+			lastReadyR = -99
+			for _, f in ipairs(cells) do fx.MemberReady(f, nil) end
+		end
+		-- 차단 · 생존기 쿨 예시는 12초마다 다시
+		if now - lastCD > 12 and M.CDDemoAll then
+			lastCD = now
+			pcall(M.CDDemoAll, M)
+		end
 	end)
+end
+
+-------------------------------------------------------------------------------
+-- 차단 · 생존기 · 공생기 재사용 대기시간 (파티 칸 오른쪽 · 공격대 칸 왼쪽 아래)
+--  어디서 알아내나 (믿을 만한 순)
+--   ① 내가 쓴 기술: 내 시전은 주문 번호가 공개 → 실제 재사용 시간까지 읽어서 배운다 (Ink.db.cdLearn)
+--   ② FOA 쓰는 파티원: 자기 기술을 쓰면 애드온 메시지(FOACD)로 남은 시간을 알려 준다 → 전투 중에도 정확
+--   ③ 다른 파티원 시전: 주문 번호가 공개일 때만 (포에버는 전투 중 남의 주문 번호를 감출 수 있다)
+--   ④ 차단 추정: 적 시전이 끊긴 그 순간 감춰진 시전을 한 차단 직업이 딱 한 명이면 그 사람의 차단으로
+--  파티 칸: 그 직업 기본 기술 + 한 번이라도 본 기술 (쓸 수 있으면 밝게 · 대기 중이면 어둡게 + 남은 시간)
+--  공격대 칸: 대기 중인 것만 작게 두 개
+--  조사 기록: Ink.db.cdProbe (전투 안/밖에서 무엇이 감춰지는지 · 메시지가 오가는지 · [이름] = { 전투, 밖 })
+-------------------------------------------------------------------------------
+do
+	-- { 기본 주문 번호, 재사용(초), 종류, 직업 기본 기술 } · 순위가 다른 같은 기술은 이름으로 묶는다
+	--  종류: int = 차단 · 기절 / def = 개인 생존기 / raid = 공생기 · 외부 생존기 · 전투 부활
+	--  기본 기술이 아닌 것(특성 · 종족 · 소환수)은 한 번 쓰는 걸 본 뒤부터 보인다
+	local LIST = {
+		WARRIOR = { { 6552, 10, "int", true }, { 72, 12, "int" }, { 871, 1800, "def", true }, { 12975, 600, "def" } },
+		ROGUE = { { 1766, 10, "int", true }, { 5277, 300, "def", true }, { 1856, 300, "def", true }, { 31224, 60, "def" } },
+		MAGE = { { 2139, 30, "int", true }, { 11958, 300, "def" } },
+		SHAMAN = { { 8042, 6, "int", true }, { 57994, 12, "int" }, { 16190, 300, "raid" }, { 2825, 600, "raid" }, { 32182, 600, "raid" } },
+		PALADIN = { { 853, 60, "int", true }, { 642, 300, "def", true }, { 498, 300, "def" }, { 1022, 300, "raid", true },
+			{ 633, 3600, "raid", true }, { 19752, 3600, "raid" }, { 31821, 120, "raid" } },
+		PRIEST = { { 15487, 45, "int" }, { 13908, 600, "def" }, { 10060, 180, "raid" }, { 33206, 180, "raid" }, { 47788, 180, "raid" },
+			{ 64843, 480, "raid" } },
+		DRUID = { { 5211, 60, "int" }, { 16979, 15, "int" }, { 22812, 60, "def", true }, { 22842, 180, "def" },
+			{ 740, 300, "raid", true }, { 29166, 360, "raid", true }, { 20484, 1800, "raid", true } },
+		HUNTER = { { 19503, 30, "int" }, { 34490, 20, "int" }, { 5384, 30, "def", true }, { 19263, 300, "def" } },
+		WARLOCK = { { 19244, 24, "int" }, { 6789, 120, "int" }, { 20707, 1800, "raid" } },
+	}
+	local INT_GUESS = { WARRIOR = true, ROGUE = true, MAGE = true, SHAMAN = true } -- 차단 추정을 해도 되는 직업
+	local CAT_ORDER = { int = 1, def = 2, raid = 3 }
+	local CAT_COL = { int = C.accent, def = C.green, raid = C.healer or C.mana }
+	local CAT_LABEL = { int = "차단 · 기절", def = "생존기", raid = "공생기 · 외부 생존기" }
+	local SRC_RANK = { demo = 0, guess = 1, seen = 2, comm = 3, self = 4 }
+	local SRC_LABEL = { demo = "테스트 모드 예시", guess = "적 시전이 끊긴 순간으로 추정 (틀릴 수 있어요)", seen = "시전을 직접 확인",
+		comm = "그 사람의 FOA 가 알려 줌", self = "내가 씀" }
+	local PREFIX = "FOACD"
+	local issecret = issecretvalue or function() return false end
+	local BYID, BYNAME, BYCLS = {}, {}, {}
+	local state, known, ver = {}, {}, {}
+	local unitKey, clsOf, unitOf, nameKey, petOwner, lastSecret = {}, {}, {}, {}, {}, {}
+	local myKey, built = nil, false
+
+	local function SpellName(id)
+		local ok, n = pcall(function()
+			if C_Spell and C_Spell.GetSpellName then return C_Spell.GetSpellName(id) end
+			return (GetSpellInfo(id))
+		end)
+		if ok and n and not issecret(n) and n ~= "" then return n end
+	end
+	local function SpellIcon(id)
+		local ok, t = pcall(function()
+			if C_Spell and C_Spell.GetSpellTexture then return C_Spell.GetSpellTexture(id) end
+			return select(3, GetSpellInfo(id))
+		end)
+		if ok and t then return t end
+		return 134400
+	end
+
+	local function Build()
+		if built then return end
+		built = true
+		for cls, list in pairs(LIST) do
+			BYCLS[cls] = {}
+			for i, r in ipairs(list) do
+				local e = { id = r[1], cd = r[2], cat = r[3], base = r[4], cls = cls, ord = i }
+				e.name = SpellName(e.id)
+				BYID[e.id] = e
+				if e.name then
+					BYNAME[e.name] = BYNAME[e.name] or e
+					BYCLS[cls][#BYCLS[cls] + 1] = e
+				end
+			end
+		end
+	end
+
+	local function Probe()
+		local p = Ink.db.cdProbe
+		if type(p) ~= "table" or p.v ~= 1 then
+			p = { v = 1, n = {}, list = {} }
+			Ink.db.cdProbe = p
+		end
+		return p
+	end
+	local function Count(k)
+		local p = Probe()
+		local t = p.n[k]
+		if not t then t = { 0, 0 }; p.n[k] = t end
+		local i = InCombatLockdown() and 1 or 2
+		t[i] = t[i] + 1
+	end
+	local function Note(fmt, ...)
+		local p = Probe()
+		if #p.list >= 120 then return end
+		p.list[#p.list + 1] = table.concat({ date("%m-%d %H:%M:%S"), GetRealZoneText and GetRealZoneText() or "",
+			InCombatLockdown() and "전투" or "밖", string.format(fmt, ...) }, "|")
+	end
+
+	local function PlainGUID(u)
+		local ok, g = pcall(UnitGUID, u)
+		if ok and g and not issecret(g) then return g end
+	end
+	local function Key(u)
+		if not u then return end
+		return PlainGUID(u) or unitKey[u]
+	end
+	local function Owner(unit)
+		if unit == "player" then return "player" end
+		if unit == "pet" then return "player", true end
+		local n = unit:match("^raidpet(%d+)$")
+		if n then return "raid" .. n, true end
+		n = unit:match("^partypet(%d)$")
+		if n then return "party" .. n, true end
+		if unit:match("^raid%d+$") or unit:match("^party%d$") then return unit end
+	end
+	local function Roster()
+		myKey = PlainGUID("player") or myKey
+		local units = { "player", "party1", "party2", "party3", "party4" }
+		if IsInRaid() then for i = 1, 40 do units[#units + 1] = "raid" .. i end end
+		local realm = GetNormalizedRealmName and GetNormalizedRealmName() or ""
+		for _, u in ipairs(units) do
+			if UnitExists(u) then
+				local g = PlainGUID(u)
+				if g then
+					unitKey[u] = g
+					unitOf[g] = u
+					local ok, _, cls = pcall(UnitClass, u)
+					if ok and cls and not issecret(cls) then clsOf[g] = cls end
+					local okN, n, r = pcall(UnitName, u)
+					if okN and n and not issecret(n) and not issecret(r) then
+						nameKey[n] = g
+						nameKey[n .. "-" .. ((r and r ~= "") and r or realm)] = g
+					end
+					local pu = (u == "player") and "pet" or u:gsub("^(%a+)(%d+)$", "%1pet%2")
+					local pg = PlainGUID(pu)
+					if pg then petOwner[pg] = g end
+				end
+			else
+				unitKey[u] = nil
+			end
+		end
+	end
+
+	local function Learned(e)
+		local L = Ink.db.cdLearn
+		return (L and tonumber(L[e.id])) or e.cd
+	end
+	local function Active(key, e, now)
+		local st = state[key] and state[key][e.id]
+		if st and st.start + st.dur > (now or GetTime()) + 0.05 then return st end
+	end
+	local function RefreshAll(force)
+		for _, f in ipairs(M.party or {}) do if f:IsVisible() then M:CDPaint(f, force) end end
+		for _, f in ipairs(M.raidButtons or {}) do if f:IsVisible() then M:CDPaint(f, force) end end
+	end
+	local function Start(key, e, start, dur, src, force)
+		if not (key and e) then return end
+		local st = state[key]
+		if not st then st = {}; state[key] = st end
+		local cur = st[e.id]
+		if cur and not force and math.abs(cur.start - start) < 2 and (SRC_RANK[src] or 0) <= (SRC_RANK[cur.src] or 0) then return end
+		st[e.id] = { start = start, dur = dur, src = src }
+		local k = known[key]
+		if not k then k = {}; known[key] = k end
+		k[e.id] = true
+		ver[key] = (ver[key] or 0) + 1
+		RefreshAll()
+	end
+
+	-- 애드온 메시지: s:번호:남은초:재사용초 (내 기술) · q (가진 대기시간 알려 달라)
+	local function Channel()
+		if LE_PARTY_CATEGORY_INSTANCE and IsInGroup(LE_PARTY_CATEGORY_INSTANCE) then return "INSTANCE_CHAT" end
+		if IsInRaid() then return "RAID" end
+		if IsInGroup() then return "PARTY" end
+	end
+	local function Send(msg)
+		local ch = Channel()
+		if not ch or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+		local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, ch)
+		if ok and (res == nil or res == true or res == 0) then
+			Count("메시지_보냄")
+		else
+			Count("메시지_실패")
+			Note("메시지 실패 %s %s", ch, tostring(res))
+		end
+	end
+	local function SendState(e)
+		local st = myKey and Active(myKey, e)
+		if not st then return end
+		local rem = st.start + st.dur - GetTime()
+		if rem < 1 then return end
+		Send(string.format("s:%d:%d:%d", e.id, math.floor(rem + 0.5), math.floor(st.dur + 0.5)))
+	end
+
+	local function OwnCast(e, spellID, now)
+		myKey = myKey or PlainGUID("player")
+		if not myKey then return end
+		local cur = Active(myKey, e, now)
+		if cur and now - cur.start < 1 then return end
+		Start(myKey, e, now, Learned(e), "self", true)
+		C_Timer.After(0.25, function()
+			local ok, info = pcall(C_Spell.GetSpellCooldown, spellID)
+			if ok and type(info) == "table" then
+				local s0, d0 = info.startTime, info.duration
+				if not issecret(s0) and not issecret(d0) and type(d0) == "number" and d0 >= 3 and type(s0) == "number" and s0 > 0 then
+					Ink.db.cdLearn = Ink.db.cdLearn or {}
+					Ink.db.cdLearn[e.id] = math.floor(d0 + 0.5)
+					Start(myKey, e, s0, d0, "self", true)
+				else
+					Count((issecret(s0) or issecret(d0)) and "내쿨_비공개" or "내쿨_못읽음")
+				end
+			end
+			SendState(e)
+		end)
+	end
+
+	local function OnCast(unit, spellID)
+		local owner, isPet = Owner(unit)
+		if not owner then return end
+		local key = Key(owner)
+		if not key then return end
+		if key == myKey and owner ~= "player" then return end -- 내 시전은 player 쪽에서 한 번만
+		local now = GetTime()
+		if issecret(spellID) then
+			if owner == "player" then
+				Count(isPet and "내소환수시전_비공개" or "내시전_비공개")
+			else
+				Count("파티시전_비공개")
+				lastSecret[key] = now
+			end
+			return
+		end
+		Count(owner == "player" and "내시전_공개" or "파티시전_공개")
+		if not built then Build() end
+		local e = BYNAME[SpellName(spellID) or ""]
+		if not e then return end
+		if owner == "player" then
+			OwnCast(e, spellID, now)
+		else
+			Note("%s %s", unit, e.name or "?")
+			Start(key, e, now, Learned(e), "seen")
+		end
+	end
+
+	local function OnComm(text, sender)
+		if issecret(text) or issecret(sender) then Count("메시지_받음_비공개") return end
+		if type(text) ~= "string" or type(sender) ~= "string" then return end
+		local key = nameKey[sender] or (Ambiguate and (nameKey[Ambiguate(sender, "none")] or nameKey[Ambiguate(sender, "short")]))
+		if not key then
+			Roster()
+			key = nameKey[sender] or (Ambiguate and nameKey[Ambiguate(sender, "short")])
+		end
+		if not key or key == myKey then return end
+		Count("메시지_받음")
+		if not built then Build() end
+		local kind, a, b, c = strsplit(":", text)
+		if kind == "q" then M:CDSync() return end
+		local e = BYID[tonumber(a) or 0]
+		if kind == "s" and e then
+			local rem, dur = tonumber(b), tonumber(c)
+			if rem and dur and rem > 0 then Start(key, e, GetTime() - (dur - rem), dur, "comm") end
+		end
+	end
+
+	-- 차단 추정
+	local function IntFor(key)
+		if not built then Build() end
+		local k, st = known[key], state[key]
+		if k and st then
+			local best, bt
+			for id in pairs(k) do
+				local e, s = BYID[id], st[id]
+				if e and e.cat == "int" and s and (not bt or s.start > bt) then best, bt = e, s.start end
+			end
+			if best then return best end
+		end
+		local cls = clsOf[key]
+		if not (cls and INT_GUESS[cls]) then return end
+		if cls == "WARRIOR" then
+			local u = unitOf[key]
+			if u and plain(UnitGroupRolesAssigned(u)) == "TANK" and BYID[72] and BYID[72].name then return BYID[72] end
+		end
+		for _, e in ipairs(BYCLS[cls] or {}) do if e.cat == "int" and e.base then return e end end
+	end
+	local function Guess(key, t)
+		local e = IntFor(key)
+		if not e or Active(key, e, t) then return end
+		Count("차단_추정")
+		Start(key, e, t, Learned(e), "guess")
+	end
+	local lastIntAt = 0
+	local function OnInterrupted(unit, by)
+		if type(unit) ~= "string" or issecret(unit) then return end
+		if unit == "player" or unit == "pet" or unit == "vehicle" or unit:find("^party") or unit:find("^raid") then return end
+		local now = GetTime()
+		if now - lastIntAt < 0.3 then return end -- 같은 적이 대상 · 이름표로 겹쳐 온다
+		lastIntAt = now
+		if issecret(by) then
+			Count("끊은사람_비공개")
+		elseif type(by) == "string" and by ~= "" then
+			Count("끊은사람_공개")
+			local key = petOwner[by] or (clsOf[by] and by)
+			if key and key ~= myKey then C_Timer.After(0.1, function() Guess(key, now) end) end
+			return
+		end
+		C_Timer.After(0.08, function()
+			local hit, n = nil, 0
+			for key, t in pairs(lastSecret) do
+				if key ~= myKey and math.abs(t - now) < 0.15 then
+					local e = IntFor(key)
+					if e and not Active(key, e, now) then n = n + 1; hit = key end
+				end
+			end
+			if n == 1 then Guess(hit, now) end
+		end)
+	end
+
+	-- 그리기
+	local function FmtTime(s)
+		s = math.floor(math.max(0, s) + 0.5)
+		if s >= 3600 then return string.format("%d시간 %d분", math.floor(s / 3600), math.floor((s % 3600) / 60)) end
+		if s >= 60 then return string.format("%d분 %d초", math.floor(s / 60), s % 60) end
+		return s .. "초"
+	end
+	local function IconTip(b)
+		local d = b.data
+		if not d then return end
+		GameTooltip:SetOwner(b, "ANCHOR_RIGHT")
+		GameTooltip:AddLine(d.e.name or "?", 1, 1, 1)
+		local col = CAT_COL[d.e.cat]
+		GameTooltip:AddLine(CAT_LABEL[d.e.cat] .. "  ·  재사용 " .. FmtTime(d.st and d.st.dur or Learned(d.e)), col[1], col[2], col[3])
+		local rem = d.st and (d.st.start + d.st.dur - GetTime()) or 0
+		if rem > 0 then
+			GameTooltip:AddLine("남은 시간  " .. FmtTime(rem), C.text[1], C.text[2], C.text[3])
+			GameTooltip:AddLine(SRC_LABEL[d.st.src] or "", C.muted[1], C.muted[2], C.muted[3])
+		else
+			GameTooltip:AddLine("쓸 수 있음 (쓰는 걸 아직 못 봤거나 대기시간이 끝남)", C.green[1], C.green[2], C.green[3], true)
+		end
+		GameTooltip:Show()
+	end
+	local function Icon(f, i)
+		f.cdIcons = f.cdIcons or {}
+		local b = f.cdIcons[i]
+		if b then return b end
+		local raid = f.cdRaid
+		local size = raid and 13 or 20
+		b = CreateFrame("Frame", nil, raid and f.top or f)
+		b:SetSize(size, size)
+		if raid then
+			b:SetPoint("BOTTOMLEFT", f, "BOTTOMLEFT", 4 + (i - 1) * (size + 2), 5)
+			b:SetFrameLevel(f.top:GetFrameLevel() + 1)
+		else
+			b:SetPoint("TOPLEFT", f, "TOPRIGHT", 14 + (i - 1) * (size + 4), -38)
+		end
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetPoint("TOPLEFT", 1, -1)
+		b.icon:SetPoint("BOTTOMRIGHT", -1, 1)
+		b.skin = Ink:IconSkin(b, b.icon, true)
+		b.skin.bg:SetVertexColor(0, 0, 0, 0.7)
+		b.cd = CreateFrame("Cooldown", nil, b, "CooldownFrameTemplate")
+		b.cd:SetPoint("TOPLEFT", 1, -1)
+		b.cd:SetPoint("BOTTOMRIGHT", -1, 1)
+		Ink:SkinCooldown(b.cd, true)
+		safe(b.cd.SetHideCountdownNumbers, b.cd, raid and true or false)
+		if not raid and b.cd.SetCountdownAbbrevThreshold then safe(b.cd.SetCountdownAbbrevThreshold, b.cd, 90) end
+		b.cd:SetScript("OnCooldownDone", function() M:CDPaint(f, true) end)
+		if not raid then
+			b:EnableMouse(true)
+			b:SetScript("OnEnter", IconTip)
+			b:SetScript("OnLeave", GameTooltip_Hide)
+		end
+		b:Hide()
+		f.cdIcons[i] = b
+		return b
+	end
+	local function SortCD(a, b)
+		local ca, cb = CAT_ORDER[a.e.cat], CAT_ORDER[b.e.cat]
+		if ca ~= cb then return ca < cb end
+		return a.e.ord < b.e.ord
+	end
+
+	function M:CDPaint(f, force)
+		if not f then return end
+		local on = Ink.db.groupCD ~= false
+		local key, cls
+		if f.cdFake then
+			key, cls = f.cdFake, f.cdFakeCls
+		elseif on and f.unit and UnitExists(f.unit) then
+			key = Key(f.unit)
+			if key then
+				cls = clsOf[key]
+				if not cls then
+					local ok, _, c = pcall(UnitClass, f.unit)
+					if ok and c and not issecret(c) then cls = c; clsOf[key] = c end
+				end
+			end
+		end
+		local v = key and (ver[key] or 0)
+		if not force and f.cdKey == key and f.cdVer == v then return end
+		f.cdKey, f.cdVer = key, v
+		local show = {}
+		if on and key and cls then
+			if not built then Build() end
+			local now, k = GetTime(), known[key]
+			for _, e in ipairs(BYCLS[cls] or {}) do
+				local st = Active(key, e, now)
+				if st or (not f.cdRaid and (e.base or (k and k[e.id]))) then show[#show + 1] = { e = e, st = st } end
+			end
+			table.sort(show, SortCD)
+		end
+		local max = f.cdRaid and 2 or 5
+		for i = 1, max do
+			local d = show[i]
+			local b = (d or (f.cdIcons and f.cdIcons[i])) and Icon(f, i)
+			if b then
+				b.data = d
+				if d then
+					local col = CAT_COL[d.e.cat]
+					b.icon:SetTexture(SpellIcon(d.e.id))
+					if d.st then
+						b.icon:SetDesaturated(not f.cdRaid)
+						b.icon:SetAlpha(f.cdRaid and 1 or 0.8)
+						b.skin.border:SetVertexColor(col[1], col[2], col[3], f.cdRaid and 0.9 or 0.35)
+						b.cd:SetCooldown(d.st.start, d.st.dur)
+					else
+						b.icon:SetDesaturated(false)
+						b.icon:SetAlpha(1)
+						b.skin.border:SetVertexColor(col[1], col[2], col[3], 0.9)
+						safe(b.cd.Clear, b.cd)
+					end
+					b:Show()
+				else
+					safe(b.cd.Clear, b.cd)
+					b:Hide()
+				end
+			end
+		end
+	end
+
+	function M:CDRefreshAll()
+		RefreshAll(true)
+		local pv = self.preview
+		if pv then
+			for _, f in ipairs(pv.party.members or {}) do self:CDPaint(f, true) end
+			for _, f in ipairs(pv.raid.cells or {}) do if f.cdFake then self:CDPaint(f, true) end end
+		end
+	end
+
+	-- 전투 밖에서 내 대기시간을 파티에 알려 준다 (새로 들어온 사람 · q 요청)
+	local lastSync = 0
+	function M:CDSync()
+		if InCombatLockdown() or not (myKey and state[myKey]) then return end
+		local now = GetTime()
+		if now - lastSync < 5 then return end
+		lastSync = now
+		if not built then Build() end
+		for id in pairs(state[myKey]) do
+			local e = BYID[id]
+			if e and Active(myKey, e, now) then SendState(e) end
+		end
+	end
+
+	-- 테스트 모드 예시
+	local PARTY_DEMO = { { [6552] = 7, [871] = 0 }, { [642] = 214, [633] = 2400 }, { [10060] = 95, [15487] = 0 }, { [2139] = 18 } }
+	local RAID_DEMO = { [1] = { [871] = 1500 }, [4] = { [6552] = 6 }, [16] = { [642] = 180, [1022] = 240 }, [19] = { [20484] = 1700 },
+		[20] = { [740] = 200 }, [24] = { [2139] = 20 }, [34] = { [1766] = 5, [5277] = 150 }, [35] = { [1856] = 260 } }
+	local function Demo(f, key, spec)
+		if not (f.cdDemoCls and spec) then return end
+		f.cdFake, f.cdFakeCls = key, f.cdDemoCls
+		state[key], known[key] = {}, {}
+		local now = GetTime()
+		for id, rem in pairs(spec) do
+			local e = BYID[id]
+			if e then
+				known[key][id] = true
+				if rem > 0 then state[key][id] = { start = now - (e.cd - rem), dur = e.cd, src = "demo" } end
+			end
+		end
+		ver[key] = (ver[key] or 0) + 1
+		M:CDPaint(f, true)
+	end
+	function M:CDDemoAll()
+		local pv = self.preview
+		if not pv then return end
+		Build()
+		for i, f in ipairs(pv.party.members or {}) do Demo(f, "demo:p" .. i, PARTY_DEMO[i]) end
+		for i, f in ipairs(pv.raid.cells or {}) do Demo(f, "demo:r" .. i, RAID_DEMO[i]) end
+	end
+
+	function M:CDInit()
+		Build()
+		myKey = PlainGUID("player")
+		if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
+		local ev = CreateFrame("Frame")
+		for _, n in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+			pcall(ev.RegisterEvent, ev, n)
+		end
+		local queued, lastAsk, lastN = false, 0, 0
+		ev:SetScript("OnEvent", function(_, event, a1, a2, a3, a4)
+			if Ink.db.groupCD == false then return end
+			if event == "UNIT_SPELLCAST_SUCCEEDED" then
+				if issecret(a1) or type(a1) ~= "string" then return end
+				local c = a1:byte(1)
+				if c == 112 or c == 114 then OnCast(a1, a3) end -- p(layer · party · pet) · r(aid)
+			elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
+				OnInterrupted(a1, a4)
+			elseif event == "CHAT_MSG_ADDON" then
+				if not issecret(a1) and a1 == PREFIX then OnComm(a2, a4) end
+			elseif not queued then
+				queued = true
+				C_Timer.After(1.5, function()
+					queued = false
+					Roster()
+					M:CDRefreshAll()
+					local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+					if n > 1 then
+						M:CDSync()
+						local now = GetTime()
+						if n > lastN and now - lastAsk > 30 then lastAsk = now; Send("q") end
+					end
+					lastN = n
+				end)
+			end
+		end)
+		if Ink.ProfFrame then Ink.ProfFrame(ev, "파티 · 차단 쿨") end
+		Roster()
+	end
+end
+
+-- 전투 준비 확인: 파티 칸 + 공격대 칸 (공격대는 40칸이라 차례 간격을 짧게)
+--  끝날 때까지 답하지 않은 사람은 "준비 안 됨"으로 바꾼 뒤 3초 뒤에 사라진다
+function M:ReadyCheckFrames()
+	local list = {}
+	for _, f in ipairs(self.party or {}) do if f:IsVisible() then list[#list + 1] = f end end
+	for _, f in ipairs(self.raidButtons or {}) do
+		if f:IsVisible() then
+			f.unit = f:GetAttribute("unit") or f.unit
+			list[#list + 1] = f
+		end
+	end
+	return list
 end
 
 function M:ReadyCheck(event, unit)
 	local fx = ns.FX
 	if not fx then return end
+	local list = self:ReadyCheckFrames()
 	if event == "READY_CHECK" then
-		for i, f in ipairs(self.party or {}) do
-			if f:IsShown() then fx.MemberReady(f, GetReadyCheckStatus(f.unit) or "waiting", (i - 1) * 0.07) end
+		local step = #list > 5 and 0.015 or 0.07
+		for i, f in ipairs(list) do
+			if f.unit then fx.MemberReady(f, GetReadyCheckStatus(f.unit) or "waiting", (i - 1) * step) end
 		end
 	elseif event == "READY_CHECK_CONFIRM" then
-		for _, f in ipairs(self.party or {}) do
-			if f:IsShown() and f.unit == unit then fx.MemberReady(f, GetReadyCheckStatus(unit) or "waiting") end
+		for _, f in ipairs(list) do
+			if f.unit and (f.unit == unit or (unit and plain(UnitIsUnit(f.unit, unit)))) then fx.MemberReady(f, GetReadyCheckStatus(f.unit) or "waiting") end
 		end
 	elseif event == "READY_CHECK_FINISHED" then
-		for _, f in ipairs(self.party or {}) do fx.MemberReadyEnd(f, 3) end
+		local function done(f)
+			local rc = f.fxReady
+			if rc and rc:IsShown() and rc.status == "waiting" then fx.MemberReady(f, "notready") end
+			fx.MemberReadyEnd(f, 3)
+		end
+		for _, f in ipairs(self.party or {}) do done(f) end
+		for _, f in ipairs(self.raidButtons or {}) do done(f) end
 	end
 end
 
@@ -901,6 +1493,10 @@ function M:Init()
 		for _, n in ipairs({ "CompactRaidFrameContainer", "CompactRaidFrameManager" }) do Ink:Disable(n) end
 	end
 	if not (self.party or self.raid) then return end
+	do
+		local ok, err = pcall(self.CDInit, self)
+		if not ok then Ink:LogError("Group.CDInit: " .. tostring(err)) end
+	end
 
 	local e = CreateFrame("Frame")
 	for _, ev in ipairs({
