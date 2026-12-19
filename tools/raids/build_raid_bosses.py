@@ -214,7 +214,7 @@ hyjal = [
    mech=[M("Spider Form", "Silken Tomb 5명 고치 · Malignancy 독 5명 30초"), M("Dread Raven Form", "Dreadful Screech 5명 공포 10초 · Dire Laceration(탱커 · 받는 치유 -50% 30초)"),
          M("Thunder Lizard Form", "Savage Slam 3초 시전 돌진 · 주변 기절 · Chain Lightning"), M("Forms", "30초마다 무작위 · 같은 형상 연속 없음"),
          M("Convoke the Spirits", "Wild Spirit 추적 · 폭발"), M("Assimilation", "초록 웅덩이 · 피해 + 보스 치유")],
-   calls=["열상마다 탱커 교대", "거미 땐 보스에 모여 고치 광역 (65% 뒤 고블린 폭파 장치)", "도마뱀 땐 원거리 · 힐러 보스 뒤, 근접 · 탱커 옆 최대 거리", "연쇄 번개는 탱커에게만 (마력 해일 토템)", "진동 · 독 정화 토템은 탱커 조부터", "영혼은 보스를 지나치게 끌기", "웅덩이 밖 · Wild Form에 쿨"],
+   calls=["열상마다 탱커 교대", "거미 땐 보스에 모여 고치 광역 (65% 뒤 고블린 폭파 장치)", "도마뱀 땐 원거리 · 힐러 보스 뒤, 근접 · 탱커 옆 최대 거리", "연쇄 번개는 탱커에게만 (마법흡수 토템)", "마법흡수 · 진동 · 독 정화 토템 주술사를 탱커 조에 (조 한정 토템)", "영혼은 보스를 지나치게 끌기", "웅덩이 밖 · Wild Form에 쿨"],
    swaps=[{"debuff": "Dire Laceration", "at": 1}], dispels=[{"what": "Malignancy", "type": "Poison"}],
    warn=[W("timer", every=30, text="형상 교대"), W("castTarget", spell="Savage Slam", text="돌진 대상"), W("hp", at=[87, 85, 67, 65, 47, 45], text="단계 전환"),
          W("add", what="Wild Spirit", every=8, text="영혼 · 추적 대상"), W("debuff", what="Dire Laceration", text="탱커 교대")],
