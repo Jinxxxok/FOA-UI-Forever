@@ -410,8 +410,12 @@ function M:UpdateSpec(f)
 	f.spec:Hide()
 end
 
+-- 공대장 도구(RaidLead)의 템렙 살펴보기와 겹치지 않게 서로 기다린다
+ns.GroupInspectBusy = function() return inspecting ~= nil end
+
 function M:RunInspect()
 	if inspecting or InCombatLockdown() then return end
+	if ns.LeadInspectBusy and ns.LeadInspectBusy() then return end
 	if InspectFrame and InspectFrame:IsShown() then return end
 	for guid, unit in pairs(inspectQueue) do
 		inspectQueue[guid] = nil
@@ -481,6 +485,10 @@ local function BuildRaidVisual(f)
 	f.name:SetWidth(R_W - 20)
 	f.status = Ink:Text(f.top, F.sans, 9, C.muted, "RIGHT")
 	f.status:SetPoint("BOTTOMRIGHT", -5, 5)
+	-- 평균 템렙 (공대장 도구 · 전투 밖 · 공대장/부공대장일 때만, RaidLead.lua 가 채운다)
+	f.ilvl = Ink:Text(f.top, F.latinB, 9, C.muted, "LEFT")
+	f.ilvl:SetPoint("BOTTOMLEFT", 5, 5)
+	f.ilvl:Hide()
 	f.role = RoleIcon(f.top, 10)
 	f.role:SetPoint("TOPRIGHT", -5, -5)
 	f.crown = Crown(f.top, 10)
@@ -579,6 +587,7 @@ function M:UpdateRaid(f)
 	local inRange = UnitInRange(u)
 	if f.SetAlphaFromBoolean and inRange ~= nil then safe(f.SetAlphaFromBoolean, f, inRange, 1, 0.4) else f:SetAlpha(1) end
 	if self.CDPaint then pcall(self.CDPaint, self, f) end
+	if ns.LeadPaintILvl then pcall(ns.LeadPaintILvl, f, u) end
 end
 
 -------------------------------------------------------------------------------
