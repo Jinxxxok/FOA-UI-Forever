@@ -2,7 +2,7 @@
 --  12.x 부터 보스 패턴 정보는 블리자드가 직접 내려 준다 (C_EncounterTimeline / C_EncounterWarnings).
 --  그 데이터를 FOA 디자인으로 보여 준다.
 --   · 패턴 타이머 막대: 다음에 올 기술이 가까운 순서대로 (아이콘 · 이름 · 남은 시간 · 얇은 진행 막대)
---   · 경고 문구: 화면 위쪽 가운데에 크게 (치명적인 기술은 붉은 빛)
+--   · 경고 문구: 화면 위쪽 가운데 유리 띠 (치명적인 기술은 붉은 테두리 · 빛, 남은 초 · 진행 줄, 시전 대상 칩)
 --  블리자드 기본 타이머/경고 창은 숨긴다. 기술 이름·아이콘은 비공개 값이라 그대로 위젯에 넘긴다.
 
 local _, ns = ...
@@ -234,119 +234,305 @@ function M:UpdateBars(full)
 end
 
 -------------------------------------------------------------------------------
--- 경고 문구
+-- 경고 문구 (A안 · 유리 띠, 0.66.61)
+--  ┌──────────────────────────────────────────────┐
+--  │ [아이콘]  깊은 숨결                        4.2 │  ← 어두운 반투명 띠 · 둥근 모서리 · 1px 테두리
+--  │           옆으로 피하세요 · 머리 앞 일직선      │     오른쪽 남은 초 · 아래 얇은 진행 줄이 줄어든다
+--  │  ━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━  │
+--  └──────────────────────────────────────────────┘
+--  · 치명적: 붉은 테두리 + 바깥 붉은 빛 + 큰 띠(아이콘 40 · 제목 21) · 초와 진행 줄 빨강
+--  · 나를 노림: 붉은 테두리 · 대상 칩 붉게 + "나" 표시 · 초와 진행 줄 빨강
+--  · 보통: 흰 10% 테두리 · 초와 진행 줄 금색
+--  치명적 · 나 여부는 전투 중 비공개 참/거짓일 수 있어 빨강 층을 따로 두고 SetAlphaFromBoolean 으로 켠다
+--  새 경고가 맨 위, 아래로 8 간격으로 쌓인다 (최대 3줄)
 -------------------------------------------------------------------------------
+local WARN_W, WARN_GAP = 480, 8
+local WARN_H_BIG, WARN_H = 60, 48
+local RED = { 1, 0.42, 0.37 }            -- FF6B5E
+local RED_TXT = { 1, 0.55, 0.49 }        -- FF8C7E (남은 초)
+local RED_SUB = { 1, 0.72, 0.68 }        -- FFB8AE (치명적 설명 줄)
+
+-- 참/거짓(비공개일 수 있음)으로 투명도: 공개 값이면 그냥, 비공개면 SetAlphaFromBoolean
+local function BoolAlpha(r, v, on, off)
+	if v == nil then r:SetAlpha(off); return end
+	local pv = plain(v)
+	if pv ~= nil then r:SetAlpha(pv and on or off); return end
+	if r.SetAlphaFromBoolean then
+		pcall(r.SetAlphaFromBoolean, r, v, on, off)
+	else
+		r:SetAlpha(off)
+	end
+end
+
 local function NewWarn(parent)
 	local w = CreateFrame("Frame", nil, parent)
-	w:SetSize(700, 46)
+	w:SetSize(WARN_W, WARN_H)
+	w.h = WARN_H
+
+	-- 바깥 붉은 빛 (치명적)
 	w.glow = w:CreateTexture(nil, "BACKGROUND", nil, -8)
 	w.glow:SetTexture(Ink.tex.glow)
-	w.glow:SetPoint("TOPLEFT", 60, 30)
-	w.glow:SetPoint("BOTTOMRIGHT", -60, -30)
-	w.glow:SetVertexColor(C.red[1], C.red[2], C.red[3])
+	w.glow:SetPoint("TOPLEFT", -34, 26)
+	w.glow:SetPoint("BOTTOMRIGHT", 34, -26)
+	w.glow:SetVertexColor(RED[1], RED[2], RED[3])
 	w.glow:SetAlpha(0)
-	w.text = Ink:Text(w, F.bold, 26, C.text, "CENTER")
-	w.text:SetFont(F.bold, 26, "")
-	w.text:SetShadowOffset(2, -2)
-	w.text:SetPoint("CENTER", 14, 0)
-	w.text:SetWidth(640)
+	-- 띠 바탕: 보통(푸른 검정 78%) 위에 치명적이면 붉은 검정 86%
+	w.bg = Ink:Round(w, "BACKGROUND", false, false, -7)
+	w.bg:SetAllPoints()
+	w.bg:SetVertexColor(12 / 255, 13 / 255, 17 / 255, 0.78)
+	w.bgR = Ink:Round(w, "BACKGROUND", false, false, -6)
+	w.bgR:SetAllPoints()
+	w.bgR:SetVertexColor(16 / 255, 10 / 255, 10 / 255, 0.9)
+	w.bgR:SetAlpha(0)
+	-- 테두리: 흰 10% · 치명적 붉은 80% · 나를 노림 붉은 65%
+	w.edge = Ink:Round(w, "BORDER", false, true)
+	w.edge:SetAllPoints()
+	w.edge:SetVertexColor(1, 1, 1, 0.10)
+	w.edgeD = Ink:Round(w, "BORDER", false, true, 1)
+	w.edgeD:SetAllPoints()
+	w.edgeD:SetVertexColor(RED[1], RED[2], RED[3], 0.8)
+	w.edgeD:SetAlpha(0)
+	w.edgeM = Ink:Round(w, "BORDER", false, true, 2)
+	w.edgeM:SetAllPoints()
+	w.edgeM:SetVertexColor(RED[1], RED[2], RED[3], 0.65)
+	w.edgeM:SetAlpha(0)
+
+	-- 아이콘 (둥근 마스크)
 	w.icon = w:CreateTexture(nil, "ARTWORK")
-	w.icon:SetSize(36, 36)
-	w.icon:SetPoint("RIGHT", w.text, "LEFT", -10, 0)
+	w.icon:SetSize(32, 32)
+	w.icon:SetPoint("LEFT", 10, 1)
 	w.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	local m = w:CreateMaskTexture()
 	m:SetTexture(Ink.tex.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
 	m:SetAllPoints(w.icon)
 	w.icon:AddMaskTexture(m)
-	w.line = w:CreateTexture(nil, "ARTWORK")
-	w.line:SetColorTexture(C.accent[1], C.accent[2], C.accent[3], 0.9)
-	w.line:SetSize(40, 2)
-	w.line:SetPoint("TOP", w.text, "BOTTOM", 0, -6)
-	-- 아래 작은 글자 (보스 시전: "차단하세요" 등)
-	w.tag = Ink:Text(w, F.semi, 13, C.gold or { 1, 0.82, 0.3 }, "CENTER")
-	w.tag:SetPoint("TOP", w.line, "BOTTOM", 0, -4)
+
+	-- 남은 초 (금색 · 빨강 층 둘: 치명적 / 나)
+	w.time = Ink:Text(w, F.latinB, 19, C.gold, "RIGHT")
+	w.time:SetPoint("RIGHT", -16, 1)
+	w.time:SetWidth(60)
+	w.timeD = Ink:Text(w, F.latinB, 19, RED_TXT, "RIGHT")
+	w.timeD:SetAllPoints(w.time)
+	w.timeM = Ink:Text(w, F.latinB, 19, RED_TXT, "RIGHT")
+	w.timeM:SetAllPoints(w.time)
+	w.timeD:SetAlpha(0); w.timeM:SetAlpha(0)
+
+	-- 제목 · 설명 줄
+	w.text = Ink:Text(w, F.bold, 17, C.text, "LEFT")
+	w.text:SetShadowOffset(1, -1)
+	w.tag = Ink:Text(w, F.semi, 12, C.gold, "LEFT")
 	w.tag:Hide()
-	-- 보스 시전 대상 (오닉시아 2단계 화염구처럼 무작위 대상에게 쏘는 기술): "대상  이름" · 나면 붉은 빛
-	w.who = Ink:Text(w, F.bold, 20, C.text, "CENTER")
-	w.who:SetFont(F.bold, 20, "")
-	w.who:SetShadowOffset(1, -1)
-	w.who:SetPoint("TOP", w.line, "BOTTOM", 14, -4)
-	w.who:Hide()
-	w.whoLbl = Ink:Text(w, F.semi, 12, { 0.62, 0.64, 0.68 }, "RIGHT")
-	w.whoLbl:SetText("대상")
-	w.whoLbl:SetPoint("RIGHT", w.who, "LEFT", -6, 0)
-	w.whoLbl:Hide()
+
+	-- 대상 칩: ( 대상  이름 ) 나
+	local chip = CreateFrame("Frame", nil, w)
+	chip:SetSize(10, 22)
+	chip.bg = Ink:Round(chip, "BACKGROUND", true)
+	chip.bg:SetVertexColor(1, 1, 1, 0.07)
+	chip.bgR = Ink:Round(chip, "BACKGROUND", true, false, 1)
+	chip.bgR:SetVertexColor(RED[1], RED[2], RED[3], 0.18)
+	chip.bgR:SetAlpha(0)
+	chip.lbl = Ink:Text(chip, F.semi, 11, C.soft, "LEFT")
+	chip.lbl:SetText("대상")
+	chip.lbl:SetPoint("LEFT", chip, "LEFT", 8, 0)
+	chip.name = Ink:Text(chip, F.bold, 14, C.text, "LEFT")
+	chip.name:SetPoint("LEFT", chip.lbl, "RIGHT", 6, 0)
+	chip.bg:SetPoint("TOPLEFT", chip, "TOPLEFT", 0, 0)
+	chip.bg:SetPoint("BOTTOMLEFT", chip, "BOTTOMLEFT", 0, 0)
+	chip.bg:SetPoint("RIGHT", chip.name, "RIGHT", 9, 0)
+	chip.bgR:SetAllPoints(chip.bg)
+	-- "나": 빨간 작은 딱지 (칩 바로 오른쪽)
+	chip.me = Ink:Round(chip, "ARTWORK", true)
+	chip.me:SetVertexColor(RED[1], RED[2], RED[3], 1)
+	chip.me:SetSize(22, 16)
+	chip.me:SetPoint("LEFT", chip.bg, "RIGHT", 5, 0)
+	chip.meT = Ink:Text(chip, F.bold, 11, { 0.1, 0.06, 0.04 }, "CENTER")
+	chip.meT:SetText("나")
+	chip.meT:SetShadowOffset(0, 0)
+	chip.meT:SetPoint("CENTER", chip.me, "CENTER", 0, 0)
+	chip.me:SetAlpha(0); chip.meT:SetAlpha(0)
+	chip:Hide()
+	w.chip = chip
+	-- 옛 이름 (다른 곳에서 w.who 를 본다)
+	w.who = chip.name
+
+	-- 진행 줄: 띠 아래 안쪽 (모서리 둥근 곳은 피해 좌우 10 안쪽) · 금색 / 빨강 층 · 비례 축소 애니메이션
+	local bar = CreateFrame("Frame", nil, w)
+	bar:SetPoint("BOTTOMLEFT", 10, 4)
+	bar:SetPoint("BOTTOMRIGHT", -10, 4)
+	bar:SetHeight(2)
+	bar.track = bar:CreateTexture(nil, "ARTWORK")
+	bar.track:SetAllPoints()
+	bar.track:SetColorTexture(1, 1, 1, 0.08)
+	local fill = CreateFrame("Frame", nil, bar)
+	fill:SetAllPoints()
+	fill.g = fill:CreateTexture(nil, "ARTWORK", nil, 1)
+	fill.g:SetAllPoints()
+	fill.g:SetColorTexture(C.gold[1], C.gold[2], C.gold[3], 1)
+	fill.d = fill:CreateTexture(nil, "ARTWORK", nil, 2)
+	fill.d:SetAllPoints()
+	fill.d:SetColorTexture(RED[1], RED[2], RED[3], 1)
+	fill.m = fill:CreateTexture(nil, "ARTWORK", nil, 3)
+	fill.m:SetAllPoints()
+	fill.m:SetColorTexture(RED[1], RED[2], RED[3], 1)
+	fill.d:SetAlpha(0); fill.m:SetAlpha(0)
+	local dg = fill:CreateAnimationGroup()
+	local sc = dg:CreateAnimation("Scale")
+	sc:SetOrigin("LEFT", 0, 0)
+	sc:SetScaleFrom(1, 1)
+	sc:SetScaleTo(0.002, 1)
+	dg:SetScript("OnFinished", function() fill:SetAlpha(0) end)
+	fill.drain, fill.drainScale = dg, sc
+	bar.fill = fill
+	w.bar = bar
+	w.line = bar -- FX.AttachBossWarn: 나타날 때 진행 줄이 가운데서 펼쳐진다
 
 	local ag = w:CreateAnimationGroup()
 	local s1 = ag:CreateAnimation("Scale")
-	s1:SetScaleFrom(1.25, 1.25)
+	s1:SetScaleFrom(1.08, 1.08)
 	s1:SetScaleTo(1, 1)
-	s1:SetDuration(0.18)
+	s1:SetDuration(0.16)
 	s1:SetSmoothing("OUT")
 	local a1 = ag:CreateAnimation("Alpha")
 	a1:SetFromAlpha(0)
 	a1:SetToAlpha(1)
-	a1:SetDuration(0.15)
+	a1:SetDuration(0.14)
 	w.pop = ag
 	if ns.FX then pcall(ns.FX.AttachBossWarn, w) end
 	w:Hide()
 	return w
 end
 
+-- 크기(큰 띠 / 보통)와 아이콘 · 제목 · 설명 줄 자리
+local function WarnLayout(w, big, hasTag, noIcon)
+	local h = big and WARN_H_BIG or WARN_H
+	w.h = h
+	w:SetHeight(h)
+	local isz = big and 40 or 32
+	if noIcon then w.icon:SetSize(1, isz) else w.icon:SetSize(isz, isz) end
+	w.icon:SetShown(not noIcon)
+	local tsz = Ink:BoostSize(big and 21 or 17)
+	w.text:SetFont(F.bold, tsz, "")
+	local nsz = Ink:BoostSize(big and 24 or 19)
+	for _, t in ipairs({ w.time, w.timeD, w.timeM }) do t:SetFont(F.latinB, nsz, "") end
+	w.bar:SetHeight(big and 3 or 2)
+	local gap = noIcon and 4 or 12
+	w.text:ClearAllPoints()
+	w.tag:ClearAllPoints()
+	if hasTag then
+		w.text:SetPoint("BOTTOMLEFT", w.icon, "RIGHT", gap, 0)
+		w.tag:SetPoint("TOPLEFT", w.icon, "RIGHT", gap, -2)
+		w.tag:SetPoint("RIGHT", w.time, "LEFT", -10, 0)
+	else
+		w.text:SetPoint("LEFT", w.icon, "RIGHT", gap, 0)
+	end
+	w.text:SetPoint("RIGHT", w.time, "LEFT", -10, 0)
+end
+
 function M:BuildWarnings()
 	local f = CreateFrame("Frame", "FOABossWarnings", Ink.root)
-	f:SetSize(700, 3 * 52)
+	f:SetSize(WARN_W, WARN_H_BIG + 2 * (WARN_H + WARN_GAP))
 	f:SetFrameStrata("HIGH")
 	self.warnFrame = f
 	self.warns = {}
 	for i = 1, 3 do
 		local w = NewWarn(f)
-		w:SetPoint("TOP", 0, -(i - 1) * 52)
+		w:SetPoint("TOP", 0, -(i - 1) * (WARN_H + WARN_GAP))
 		self.warns[i] = w
 	end
 	self.warnIdx = 0
 	Ink:Movable("bossWarn", "보스 경고", f, "center", 610, 220)
 end
 
+-- 보이는 경고를 새것부터 위에서 아래로 쌓는다
+function M:LayoutWarnings()
+	local list = {}
+	for _, w in ipairs(self.warns or {}) do
+		if w:IsShown() then list[#list + 1] = w end
+	end
+	table.sort(list, function(a, b) return (a.shownAt or 0) > (b.shownAt or 0) end)
+	local y = 0
+	for _, w in ipairs(list) do
+		w:ClearAllPoints()
+		w:SetPoint("TOP", self.warnFrame, "TOP", 0, -y)
+		y = y + (w.h or WARN_H) + WARN_GAP
+	end
+end
+
+-- 대상 칩: 이름(비공개여도 그대로) · 직업 색 · 나 여부(비공개 참/거짓 가능)
+function M:SetWarnWho(w, name, cls, me)
+	local chip = w.chip
+	pcall(chip.name.SetText, chip.name, name)
+	local cc = cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+	if cc then chip.name:SetTextColor(cc.r, cc.g, cc.b) else chip.name:SetTextColor(C.text[1], C.text[2], C.text[3]) end
+	if not chip:IsShown() then
+		-- 제목은 글자 길이만큼, 칩이 바로 뒤에
+		w.text:ClearAllPoints()
+		if w.tag:IsShown() then
+			w.text:SetPoint("BOTTOMLEFT", w.icon, "RIGHT", 12, 0)
+			chip:SetPoint("LEFT", w.text, "RIGHT", 10, 0)
+		else
+			w.text:SetPoint("LEFT", w.icon, "RIGHT", 12, 0)
+			chip:ClearAllPoints()
+			chip:SetPoint("LEFT", w.text, "RIGHT", 10, 0)
+		end
+		chip:Show()
+	end
+	for _, r in ipairs({ chip.bgR, chip.me, chip.meT, w.edgeM, w.timeM, w.bar.fill.m }) do BoolAlpha(r, me, 1, 0) end
+end
+
 function M:ShowWarning(info, text)
 	self.warnIdx = self.warnIdx % #self.warns + 1
 	local w = self.warns[self.warnIdx]
 	if w.whoTicker then w.whoTicker:Cancel(); w.whoTicker = nil end
-	w.who:Hide(); w.whoLbl:Hide()
-	w.tag:ClearAllPoints()
-	w.tag:SetPoint("TOP", w.line, "BOTTOM", 0, -4)
+	local big = plain(info.isDeadly) == true
+	w.chip:Hide()
+	w.chip:ClearAllPoints()
+	local hasTag = info.tag ~= nil
+	WarnLayout(w, big, hasTag, info.noIcon)
 	w.text:SetText(text)
 	if info.color then
 		pcall(function() w.text:SetTextColor(info.color:GetRGB()) end)
 	else
 		w.text:SetTextColor(C.text[1], C.text[2], C.text[3])
 	end
-	w.icon:SetTexture(info.iconFileID)
-	w.icon:SetShown(not info.noIcon)
-	if info.tag then
+	if not info.noIcon then w.icon:SetTexture(info.iconFileID) end
+	if hasTag then
 		w.tag:SetText(info.tag)
+		local tc = big and RED_SUB or C.gold
+		w.tag:SetTextColor(tc[1], tc[2], tc[3])
 		w.tag:Show()
-		if info.tagBool ~= nil and w.tag.SetAlphaFromBoolean then
-			pcall(w.tag.SetAlphaFromBoolean, w.tag, info.tagBool, 0, 1)
-		else
-			w.tag:SetAlpha(1)
-		end
+		if info.tagBool ~= nil then BoolAlpha(w.tag, info.tagBool, 0, 1) else w.tag:SetAlpha(1) end
 	else
 		w.tag:Hide()
 	end
-	-- 치명적인 기술이면 붉은 빛 (비공개 참/거짓이라 SetAlphaFromBoolean 사용)
-	if w.glow.SetAlphaFromBoolean and info.isDeadly ~= nil then
-		pcall(w.glow.SetAlphaFromBoolean, w.glow, info.isDeadly, 0.55, 0)
-	else
-		w.glow:SetAlpha(plain(info.isDeadly) and 0.55 or 0)
-	end
+	-- 치명적: 붉은 바탕 · 테두리 · 빛 · 초 · 진행 줄 (비공개 참/거짓이면 SetAlphaFromBoolean)
+	BoolAlpha(w.glow, info.isDeadly, 0.42, 0)
+	for _, r in ipairs({ w.bgR, w.edgeD, w.timeD, w.bar.fill.d }) do BoolAlpha(r, info.isDeadly, 1, 0) end
+	for _, r in ipairs({ w.edgeM, w.timeM, w.bar.fill.m }) do r:SetAlpha(0) end
+	local dur = plain(info.duration)
+	if not dur or dur <= 0 then dur = 3.5 end
+	w.dur = dur
+	w.until_ = GetTime() + dur
+	w.shownAt = GetTime()
+	w.timeTxt = nil
+	self:PaintWarnTime(w, dur)
+	local fill = w.bar.fill
+	fill.drain:Stop()
+	fill:SetAlpha(1)
+	fill.drainScale:SetDuration(dur)
+	fill.drain:Play()
 	w:SetAlpha(1)
 	w:Show()
 	w.pop:Stop()
 	w.pop:Play()
-	local dur = plain(info.duration)
-	if not dur or dur <= 0 then dur = 3.5 end
-	w.until_ = GetTime() + dur
+	self:LayoutWarnings()
+end
+
+function M:PaintWarnTime(w, left)
+	local s = left >= 10 and tostring(math.floor(left + 0.5)) or string.format("%.1f", math.max(0, left))
+	if s == w.timeTxt then return end
+	w.timeTxt = s
+	w.time:SetText(s); w.timeD:SetText(s); w.timeM:SetText(s)
 end
 
 function M:OnWarning(info)
@@ -360,16 +546,21 @@ end
 
 function M:TickWarnings()
 	local now = GetTime()
+	local gone = false
 	for _, w in ipairs(self.warns or {}) do
 		if w:IsShown() and w.until_ then
 			local left = w.until_ - now
 			if left <= 0 then
 				w:Hide()
-			elseif left < 0.4 then
-				w:SetAlpha(left / 0.4)
+				if w.whoTicker then w.whoTicker:Cancel(); w.whoTicker = nil end
+				gone = true
+			else
+				self:PaintWarnTime(w, left)
+				if left < 0.4 then w:SetAlpha(left / 0.4) end
 			end
 		end
 	end
+	if gone then self:LayoutWarnings() end
 end
 
 -------------------------------------------------------------------------------
@@ -377,9 +568,10 @@ end
 -------------------------------------------------------------------------------
 local SAMPLES = {
 	{ "흩어지세요! 화염 폭풍", 135807, false },
-	{ "탱커 교대: 공허 일격", 136222, false },
+	{ "화염구", 135812, false, nil, true },           -- 대상 칩 (나)
 	{ "곧 전멸기: 어둠의 심연", 136201, true },
 	{ "깊은 숨결", 135808, true, "옆으로 피하세요 · 머리 앞 일직선" },
+	{ "탱커 교대: 공허 일격", 136222, false, "차단하세요" },
 }
 function M:SetTest(on)
 	self.testing = on
@@ -389,10 +581,15 @@ function M:SetTest(on)
 		local i = 0
 		Ink:Loop("bossTest", function()
 			if not M.testNext or GetTime() >= M.testNext then
-				M.testNext = GetTime() + 4
+				M.testNext = GetTime() + 1.6
 				i = i % #SAMPLES + 1
 				local s = SAMPLES[i]
-				M:ShowWarning({ iconFileID = s[2], isDeadly = s[3], duration = 3, tag = s[4] }, s[1])
+				M:ShowWarning({ iconFileID = s[2], isDeadly = s[3], duration = 3.5, tag = s[4] }, s[1])
+				if s[5] then
+					local w = M.warns[M.warnIdx]
+					local _, cls = UnitClass("player")
+					pcall(M.SetWarnWho, M, w, UnitName("player"), cls, true)
+				end
 			end
 		end)
 	else
@@ -521,10 +718,10 @@ function M:OnBossCast(unit, channel, spellID)
 	end
 end
 
--- 보스 시전 대상: 시전하는 동안 0.1초마다 보스의 대상을 경고 아래에 ("대상  이름")
+-- 보스 시전 대상: 시전하는 동안 0.1초마다 보스의 대상을 경고 띠의 대상 칩에 ("대상  이름" · 나면 붉게 + "나")
 --  오닉시아 2단계 화염구처럼 무작위로 고른 사람에게 쏘는 기술은 시전 중에 보스가 그 사람을 대상으로 잡는다
 --  (DBM 의 보스 대상 훑기와 같은 방법) · 대상 이름 · 직업은 전투 중 비공개 값일 수 있어 그대로 글자에 넘긴다
---  내가 대상이면 경고에 붉은 빛 (비공개 참/거짓이라 SetAlphaFromBoolean) · 알 수 있으면 경고음
+--  내가 대상이면 띠 테두리 · 칩 · 남은 초 · 진행 줄이 붉게 (비공개 참/거짓이라 SetAlphaFromBoolean) · 알 수 있으면 경고음
 function M:FollowCastTarget(w, unit, dur)
 	if not (w and unit) then return end
 	local tu = unit .. "target"
@@ -538,27 +735,15 @@ function M:FollowCastTarget(w, unit, dur)
 		if not (okE and ex) then return end
 		local okN, nm = pcall(UnitName, tu)
 		if not okN or nm == nil then return end
-		pcall(w.who.SetText, w.who, nm)
 		-- 직업 색 (알 수 있을 때만)
 		local okC, _, cls = pcall(UnitClass, tu)
-		cls = okC and plain(cls)
-		local cc = cls and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
-		if cc then w.who:SetTextColor(cc.r, cc.g, cc.b) else w.who:SetTextColor(1, 1, 1) end
-		w.who:Show(); w.whoLbl:Show()
-		w.tag:ClearAllPoints()
-		w.tag:SetPoint("TOP", w.who, "BOTTOM", -14, -3)
-		-- 나에게?
+		cls = okC and plain(cls) or nil
 		local okM, me = pcall(UnitIsUnit, tu, "player")
-		if okM and me ~= nil then
-			if w.glow.SetAlphaFromBoolean then
-				pcall(w.glow.SetAlphaFromBoolean, w.glow, me, 0.75, 0)
-			elseif plain(me) ~= nil then
-				w.glow:SetAlpha(plain(me) and 0.75 or 0)
-			end
-			if not soundDone and plain(me) == true then
-				soundDone = true
-				pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
-			end
+		if not okM then me = nil end
+		M:SetWarnWho(w, nm, cls, me)
+		if not soundDone and plain(me) == true then
+			soundDone = true
+			pcall(PlaySound, (SOUNDKIT and SOUNDKIT.RAID_WARNING) or 8959, "Master")
 		end
 	end
 	Tick()

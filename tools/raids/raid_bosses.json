@@ -1,0 +1,1892 @@
+{
+ "asOf": "2026-12-20",
+ "note": "공대장 기능 준비용 자료. 게임에 싣지 않는다. 체력 · 시간 값은 공략 기준 (핫픽스 뒤 실제 기록으로 보정).",
+ "secretNote": "포에버는 전투 중 보스 시전 이름 · 기술 번호를 비공개로 보냄 (FOA bossProbe: secretName). 경보는 체력 % · 감정 표현 · 시전 대상 · 디버프 · 쫄 등장 · 시간으로 만든다.",
+ "tierTokens": {
+  "groups": {
+   "Warden": [
+    "HUNTER",
+    "MAGE",
+    "DRUID"
+   ],
+   "Sentinel": [
+    "PALADIN",
+    "ROGUE",
+    "PRIEST"
+   ],
+   "Harbinger": [
+    "WARRIOR",
+    "SHAMAN",
+    "WARLOCK"
+   ]
+  },
+  "vendor": "Loren Ravenlock (Mount Hyjal)",
+  "slots": {
+   "head": "onyxia",
+   "shoulders": "kathris",
+   "chest": "wildking",
+   "hands": "ravus",
+   "legs": "sonya",
+   "feet": "stillwind"
+  }
+ },
+ "raids": [
+  {
+   "key": "onyxia",
+   "en": "Onyxia's Lair",
+   "ko": "오닉시아의 둥지",
+   "instanceID": 249,
+   "size": 40,
+   "bosses": [
+    {
+     "key": "onyxia",
+     "en": "Onyxia",
+     "npc": 10184,
+     "encounterID": 1084,
+     "tanks": 2,
+     "phases": [
+      {
+       "at": 65,
+       "what": "2단계 공중: 무작위 화염구 · 깊은 숨결 · 새끼용"
+      },
+      {
+       "at": 40,
+       "what": "3단계 착지: Bellowing Roar 광역 공포 · 바닥 용암"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Flame Breath",
+       "what": "앞 원뿔 화염",
+       "target": "탱커"
+      },
+      {
+       "name": "Tail Sweep",
+       "what": "뒤 꼬리 휘두르기"
+      },
+      {
+       "name": "Fireball",
+       "what": "2단계 무작위 대상 화염구",
+       "target": "무작위"
+      },
+      {
+       "name": "Deep Breath",
+       "what": "방을 가로지르는 일직선 숨결 · \"숨을 크게 들이쉽니다\" 감정 표현 뒤",
+       "target": "머리 앞 일직선"
+      },
+      {
+       "name": "Bellowing Roar",
+       "what": "3단계 광역 공포"
+      }
+     ],
+     "calls": [
+      "탱커가 고개를 공대 반대쪽으로",
+      "근접은 옆구리만",
+      "2단계 산개 · 숨결 방향 옆으로",
+      "3단계 공포 대비(공포의 수호물 · 진동의 토템 · 광전사의 격노) 탱커부터",
+      "화염 저항 · 상급 화염 보호 물약"
+     ],
+     "warn": [
+      {
+       "trigger": "emote",
+       "match": [
+        "숨을 크게 들이",
+        "deep breath"
+       ],
+       "text": "깊은 숨결",
+       "sub": "옆으로 피하세요 · 머리 앞 일직선",
+       "foa": "0.66.60"
+      },
+      {
+       "trigger": "castTarget",
+       "spell": "Fireball",
+       "text": "화염구",
+       "foa": "0.66.57"
+      },
+      {
+       "trigger": "hp",
+       "at": [
+        67,
+        65,
+        42,
+        40
+       ],
+       "text": "단계 전환"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -33% · 경비병 · 새끼용 체력 -30%"
+     ],
+     "sources": [
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ],
+     "tierToken": "head"
+    }
+   ]
+  },
+  {
+   "key": "barrow",
+   "en": "Barrow Deeps",
+   "ko": "지하굴",
+   "size": 10,
+   "achievement": 62035,
+   "layout": "앞 5마리(조각) → 감시관의 브로치로 보르다나르 감옥 → 라부스와 다를리사(오른쪽) · 델리나르(왼쪽) · 소냐(계단 위) → 숨은 움브리노스",
+   "bosses": [
+    {
+     "key": "chillhowl",
+     "en": "Chillhowl",
+     "npc": 259867,
+     "wing": "앞",
+     "order": 1,
+     "tanks": 2,
+     "healers": 2,
+     "mechanics": [
+      {
+       "name": "Frost stacks",
+       "what": "받는 피해 +2% 중첩 · 해제 불가",
+       "target": "탱커"
+      },
+      {
+       "name": "Snowlder Toss",
+       "what": "미리 정한 한 명에게 눈덩이 (체력 약 70%)",
+       "target": "무작위"
+      },
+      {
+       "name": "Pull + Blizzard",
+       "what": "끌어당긴 뒤 눈보라 · 얼음 바닥"
+      },
+      {
+       "name": "Stalagmite Upheaval",
+       "what": "종유석 솟음"
+      },
+      {
+       "name": "Rime Slam",
+       "what": "탱커 강타",
+       "target": "탱커"
+      }
+     ],
+     "calls": [
+      "5m 산개",
+      "눈보라 밖으로 · 보스를 얼음 밖으로"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "냉기 중첩",
+       "at": 10
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "탱커 중첩",
+       "at": 10,
+       "text": "탱커 교대"
+      },
+      {
+       "trigger": "castTarget",
+       "spell": "Snowlder Toss",
+       "text": "눈덩이"
+      }
+     ],
+     "hotfix": [
+      "12-10 체력 -20% · 근접 -25%",
+      "12-16 체력 -14% · 근접 -10% · 종유석 -10% · 눈보라 -20%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/profondeurs-des-saisons-wow-forever-guide-5-boss/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "tangleclaw",
+     "en": "Elder Tangleclaw",
+     "npc": 259904,
+     "wing": "앞",
+     "order": 2,
+     "tanks": 1,
+     "healers": 2,
+     "phases": [
+      {
+       "at": 30,
+       "what": "토템 4개 한꺼번에"
+      },
+      {
+       "at": 20,
+       "what": "다시 2개씩"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Totems",
+       "what": "대지 · 불 · 바람 · 물 중 2개 무작위 (Totemic Resurgence로 다시)"
+      },
+      {
+       "name": "Chain Lightning",
+       "what": "체력 약 30%"
+      },
+      {
+       "name": "Crushing Waters",
+       "what": "물방울 · 시전자 침묵 · 깨야 함"
+      },
+      {
+       "name": "Raging Rumblers",
+       "what": "쫄"
+      }
+     ],
+     "calls": [
+      "토템 순서 불 → 바람 → 물 → 대지 · 불 방치 = 전멸",
+      "원거리 5m 산개",
+      "30% 구간 쿨"
+     ],
+     "warn": [
+      {
+       "trigger": "add",
+       "what": "토템 등장",
+       "text": "토템: 불부터"
+      },
+      {
+       "trigger": "hp",
+       "at": [
+        33,
+        30
+       ],
+       "text": "토템 4개"
+      }
+     ],
+     "hotfix": [
+      "12-10 체력 -20%",
+      "12-16 체력 -10% · 근접 -20% · 토템 체력 -20% · 연쇄 번개 -20%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/profondeurs-des-saisons-wow-forever-guide-5-boss/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "khalith",
+     "en": "Khalith the Dreadspinner",
+     "npc": 259902,
+     "wing": "앞",
+     "order": 3,
+     "tanks": 1,
+     "healers": 2,
+     "mechanics": [
+      {
+       "name": "Shared health",
+       "what": "Broodweaver Arrax(큰 거미)와 체력 공유"
+      },
+      {
+       "name": "Fixate",
+       "what": "작은 거미가 한 명을 쫓아 거미줄로 · Coiled Gallows 고치",
+       "target": "무작위"
+      },
+      {
+       "name": "Dreadful Pierce",
+       "what": "15–17초마다 탱커 강타",
+       "target": "탱커",
+       "every": 16
+      },
+      {
+       "name": "Paralyzing Venom / Ruinous Blight",
+       "what": "범위 독"
+      },
+      {
+       "name": "Binding Webs",
+       "what": "바닥 거미줄 · 감속"
+      }
+     ],
+     "calls": [
+      "작은 거미는 끝까지 감속",
+      "둘 함께 광역",
+      "강타마다 방어 쿨 · 보호막",
+      "자연 저항 · 독 해제"
+     ],
+     "dispels": [
+      {
+       "what": "범위 독",
+       "type": "Poison"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "every": 16,
+       "text": "탱커 강타"
+      },
+      {
+       "trigger": "castTarget",
+       "spell": "fixate",
+       "text": "거미가 쫓음"
+      }
+     ],
+     "hotfix": [
+      "12-10 체력 -10%",
+      "12-16 체력 -10% · 아락스 근접 -30% · Dreadful Pierce -30%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/profondeurs-des-saisons-wow-forever-guide-5-boss/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "well",
+     "en": "Well of Sorrow",
+     "npc": 259866,
+     "wing": "앞",
+     "order": 4,
+     "tanks": 1,
+     "healers": 2,
+     "phases": [
+      {
+       "at": 30,
+       "what": "중첩 정리 멈추고 쿨 전부"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Enrage",
+       "what": "개방 때 4분 → 12-16에 60초 늦춰짐"
+      },
+      {
+       "name": "Power Overwhelming",
+       "what": "세 명에게 가속 · 피해 버프, 중첩마다 주변 피해 커짐",
+       "target": "3명"
+      },
+      {
+       "name": "Corrupted Tear",
+       "what": "쫄 3마리 · 초록 웅덩이가 중첩 지움"
+      },
+      {
+       "name": "Merciless Flood / Hydraulic Press / Violent Swell",
+       "what": "광역 · 밀쳐내기"
+      }
+     ],
+     "calls": [
+      "근접 흩어지고 원거리 5m 간격",
+      "2번째 사람이 눈물 도발",
+      "웅덩이 겹치지 않게"
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "at": [
+        240,
+        300
+       ],
+       "text": "광폭화"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Power Overwhelming 중첩",
+       "text": "중첩 정리"
+      },
+      {
+       "trigger": "hp",
+       "at": [
+        30
+       ],
+       "text": "쿨 전부"
+      }
+     ],
+     "hotfix": [
+      "12-10 체력 -20% · Power Overwhelming -20%/중첩 · 눈물 체력 -20%",
+      "12-16 광폭화 +60초 · 눈물 -10% · Merciless Flood · Power Overwhelming -25%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/profondeurs-des-saisons-wow-forever-guide-5-boss/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "amethrax",
+     "en": "Amethrax",
+     "npc": 259907,
+     "wing": "앞",
+     "order": 5,
+     "tanks": 2,
+     "healers": 2,
+     "mechanics": [
+      {
+       "name": "Geode Pulse",
+       "what": "2번 · 4초 치유 점검"
+      },
+      {
+       "name": "Big crystal",
+       "what": "주변 지속 피해 · Unstable Amethyst"
+      },
+      {
+       "name": "Crystal Breaker",
+       "what": "앞 원뿔 3번 · 넉백 · 받는 피해 증가 중첩",
+       "target": "탱커"
+      },
+      {
+       "name": "Jagged Wounds",
+       "what": "출혈 15초",
+       "target": "탱커"
+      }
+     ],
+     "calls": [
+      "맞는 탱커는 벽을 등지고 바깥 · 나머지 보스 뒤",
+      "원뿔마다 탱커 교대",
+      "큰 수정 생기면 즉시 멀리"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Crystal Breaker",
+       "at": 1
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "원뿔 중첩",
+       "at": 1,
+       "text": "탱커 교대"
+      },
+      {
+       "trigger": "add",
+       "what": "큰 수정",
+       "text": "수정에서 멀리"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 · 근접 -20% · 출혈 15초 · Geode Pulse -25% · Crystal Breaker -20%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/profondeurs-des-saisons-wow-forever-guide-5-boss/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "ravus",
+     "en": "Ravus and Darlissa",
+     "npc": 259905,
+     "wing": "뒤 (브로치 · 오른쪽)",
+     "order": 6,
+     "tanks": 2,
+     "healers": 3,
+     "mechanics": [
+      {
+       "name": "Ravish",
+       "what": "탱커 강타",
+       "target": "탱커",
+       "every": 13
+      },
+      {
+       "name": "Primal Attraction",
+       "what": "한 명 매혹 · 보스로 걸어감 · 15m 안이면 Heartbreak 즉사",
+       "target": "무작위",
+       "every": 40
+      },
+      {
+       "name": "Out With a Bang",
+       "what": "6초 폭탄 · 터진 자리에 원이 남음",
+       "target": "무작위",
+       "every": 30,
+       "duration": 6
+      },
+      {
+       "name": "Passion Nova",
+       "what": "30m 암흑 광역"
+      },
+      {
+       "name": "Love Crazed",
+       "what": "라부스 추종자 7명이면 광폭화"
+      }
+     ],
+     "calls": [
+      "두 보스 30m 넘게 · 방 뒤쪽",
+      "매혹된 사람 기절 · 빙결 · 감속 (얼음 덫 + 자유의 축복)",
+      "매혹된 사람에 지속 피해 금지",
+      "폭탄은 벽 쪽"
+     ],
+     "groups": [
+      "3번째 힐러와 흑마법사가 반대 보스에서 가장 먼 자리"
+     ],
+     "warn": [
+      {
+       "trigger": "castTarget",
+       "spell": "Primal Attraction",
+       "text": "매혹",
+       "every": 40
+      },
+      {
+       "trigger": "debuff",
+       "what": "Out With a Bang",
+       "text": "폭탄 · 벽으로",
+       "dur": 6
+      },
+      {
+       "trigger": "timer",
+       "every": 13,
+       "text": "Ravish"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 · 근접 -40% · Ravish -35% · Passion Nova -20% · 폭탄 -30% · 매혹 체력 보너스 -25%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/derniers-boss-des-profondeurs-des-saisons-wow-forever/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ],
+     "tierToken": "hands"
+    },
+    {
+     "key": "dellynar",
+     "en": "Del'lynar Songwood",
+     "npc": 259911,
+     "wing": "뒤 (브로치 · 왼쪽)",
+     "order": 7,
+     "tanks": 2,
+     "healers": 2,
+     "phases": [
+      {
+       "at": 10,
+       "what": "Time Stop: 12초 기절 뒤 전투 끝"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Arcane Orb",
+       "what": "탱커에게 날아가며 지나간 사람마다 충전 1 감소 · 남은 충전만큼 공대 피해"
+      },
+      {
+       "name": "Arcane Vulnerability",
+       "what": "오브 맞은 사람 30초 비전 피해 증가",
+       "duration": 30
+      },
+      {
+       "name": "Arcane Cascade",
+       "what": "분신 4 · 8m"
+      },
+      {
+       "name": "Inexorable Advance",
+       "what": "오브 2번마다 벽으로 순간이동"
+      },
+      {
+       "name": "Runic Tempest",
+       "what": "12초 룬 · 5m",
+       "target": "무작위",
+       "duration": 12
+      }
+     ],
+     "calls": [
+      "풀 전 2조 편성 · 오브는 조별로 번갈아",
+      "탱커는 받는 조 뒤",
+      "보스가 고른 벽의 반대 벽으로 전원",
+      "룬 걸린 사람 혼자"
+     ],
+     "groups": [
+      "오브 1조 (탱커 포함)",
+      "오브 2조"
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "what": "오브",
+       "text": "오브: 1조/2조 번갈아"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Runic Tempest",
+       "text": "룬 · 혼자",
+       "dur": 12
+      },
+      {
+       "trigger": "hp",
+       "at": [
+        12,
+        10
+       ],
+       "text": "Time Stop 전 체력 채우기"
+      }
+     ],
+     "hotfix": [
+      "12-15 전투가 안 끝나던 문제 수정",
+      "12-16 체력 · 근접 -20% · Runic Tempest -33% · 오브 -33% · 순간이동 전 지연"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/derniers-boss-des-profondeurs-des-saisons-wow-forever/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "sonya",
+     "en": "Sonya Darkhallow",
+     "npc": 259912,
+     "wing": "뒤 (브로치 · 계단 위)",
+     "order": 8,
+     "tanks": 2,
+     "healers": 2,
+     "phases": [
+      {
+       "at": 75,
+       "what": "어둠 단계"
+      },
+      {
+       "at": 50,
+       "what": "어둠 단계"
+      },
+      {
+       "at": 25,
+       "what": "어둠 단계"
+      },
+      {
+       "at": 20,
+       "what": "Avatar of Vengeance: 소냐 피해 감소 · 약 1분 안에 처치"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Shadow Strike + Forceful Kick",
+       "what": "방어도 감소 · 넉백",
+       "target": "탱커"
+      },
+      {
+       "name": "Fan of Knives",
+       "what": "순간이동 · 주변 피해 · 출혈"
+      },
+      {
+       "name": "Trap of Night",
+       "what": "6초 속박",
+       "duration": 6
+      },
+      {
+       "name": "Shadow Barrage",
+       "what": "어둠 단계 3번 · 넉백 · 웅덩이"
+      },
+      {
+       "name": "Mark of the Raven",
+       "what": "올빼미 석상 빔이 15초 추적",
+       "target": "무작위",
+       "duration": 15
+      },
+      {
+       "name": "Avatar of Vengeance",
+       "what": "약 20%"
+      }
+     ],
+     "calls": [
+      "일격마다 탱커 교대",
+      "바깥 원에 서기 · 원거리 산개",
+      "덫은 기둥 · 벽에서 떨어져",
+      "어둠 단계: 바깥 원에 모였다가 소냐가 나타날 때마다 다 같이 앞으로 3번",
+      "빔은 장애물 뒤",
+      "아바타는 2번째 탱커 + 쿨 · 암흑 보호 · 집중의 오라"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Shadow Strike",
+       "at": 1
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "hp",
+       "at": [
+        77,
+        52,
+        27,
+        22
+       ],
+       "text": "어둠 단계 · 아바타 예고"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Mark of the Raven",
+       "text": "빔 · 장애물 뒤로",
+       "dur": 15
+      },
+      {
+       "trigger": "timer",
+       "what": "아바타 처치",
+       "dur": 60
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -20% · 근접 -15% · 아바타 체력 -20% · 칼날 부채 쿨 +5초 · Deepening Shadows -50%"
+     ],
+     "sources": [
+      "https://kami-labs.fr/en/wow-forever/derniers-boss-des-profondeurs-des-saisons-wow-forever/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ],
+     "tierToken": "legs"
+    },
+    {
+     "key": "umbrinoth",
+     "en": "Umbrinoth",
+     "npc": 259913,
+     "wing": "숨은 (소냐 시체를 되살려 말을 걸기)",
+     "order": 9,
+     "health": "약 225만",
+     "mechanics": [
+      {
+       "name": "Nether Tear",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Mark of the Legion / Doom / Chaos",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Pit Lord Siphoned",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Fiery Remains",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Phase Explosion",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Rain of Chaos",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Infernal Slash",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Hellfire",
+       "what": "세부 공개 자료 적음"
+      },
+      {
+       "name": "Leeching Strike",
+       "what": "세부 공개 자료 적음"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "at": [
+        510
+       ],
+       "text": "광폭화 (약 8분 30초)"
+      }
+     ],
+     "hotfix": [
+      "12-16 너프에서 빠짐"
+     ]
+    }
+   ]
+  },
+  {
+   "key": "hyjal",
+   "en": "Hyjal Summit",
+   "ko": "하이잘 정상",
+   "size": 20,
+   "achievement": 62034,
+   "layout": "반달라르 → 날개 3곳 순서 자유 (초록 미로 동 · 숲속 지하 북 · 남쪽 봉우리 남, 각 3마리) → 가시 평의회 → 나이서스 → 야생의 왕",
+   "bosses": [
+    {
+     "key": "bandalar",
+     "en": "Bandalar",
+     "npc": 249790,
+     "encounterID": 3337,
+     "wing": "뿌리 첨탑 · 시작",
+     "order": 1,
+     "tanks": 2,
+     "healers": 5,
+     "health": "188만 (개방 때)",
+     "mechanics": [
+      {
+       "name": "Wild Slash",
+       "what": "앞 15m 원뿔 자연",
+       "target": "탱커"
+      },
+      {
+       "name": "Entangling Roots",
+       "what": "5명 속박 · 자연 지속 피해",
+       "target": "5명"
+      },
+      {
+       "name": "Heaven's Wrath",
+       "what": "뿌리 뒤 3명 · 해제 불가 · 끝나면 10m 번개 (겹치면 즉사)",
+       "target": "3명"
+      },
+      {
+       "name": "Force of Nature",
+       "what": "긴 정신 집중 · 나무정령 7"
+      }
+     ],
+     "calls": [
+      "탱커만 앞",
+      "뿌리는 마법 해제",
+      "번개 3명 서로 · 공대와 떨어지기",
+      "2번째 탱커가 정령 모아 광역 · 다음 소환 전 처치",
+      "자연 저항"
+     ],
+     "dispels": [
+      {
+       "what": "Entangling Roots",
+       "type": "Magic"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "Heaven's Wrath",
+       "text": "번개 · 떨어지세요"
+      },
+      {
+       "trigger": "add",
+       "what": "나무정령 7",
+       "text": "정령 광역"
+      }
+     ],
+     "hotfix": [
+      "12-16 근접 -30% · Thorns Aura -40% · Heaven's Wrath · Wild Slash -25%"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/bandalar/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "decay",
+     "en": "Ancient of Decay",
+     "npc": 250076,
+     "encounterID": 3344,
+     "wing": "초록 미로 (동)",
+     "order": 1,
+     "tanks": 2,
+     "healers": 5,
+     "mechanics": [
+      {
+       "name": "Rotting Breath",
+       "what": "탱커 원뿔 · 받는 치유 -25% 중첩",
+       "target": "탱커"
+      },
+      {
+       "name": "Mycosis",
+       "what": "질병 · 자연 지속 피해",
+       "target": "무작위"
+      },
+      {
+       "name": "Spore-Scarred",
+       "what": "자연 피해 +20% 중첩",
+       "target": "무작위"
+      },
+      {
+       "name": "Putrefaction",
+       "what": "긴 시전 · 시전 시작 자리에 버섯 폭발"
+      }
+     ],
+     "calls": [
+      "숨결 중첩 탱커 교대",
+      "질병 해제",
+      "부패 시전 시작하면 전원 즉시 이동",
+      "자연 저항"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Rotting Breath"
+      }
+     ],
+     "dispels": [
+      {
+       "what": "Mycosis",
+       "type": "Disease"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "Rotting Breath 중첩",
+       "text": "탱커 교대"
+      },
+      {
+       "trigger": "timer",
+       "what": "Putrefaction",
+       "text": "움직이세요"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -35% · 근접 -30% · Mycosis -40% · 버섯 절반 · 포자 폭발 -60%"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/ancient-of-decay/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "battalion",
+     "en": "Time-Lost Battalion",
+     "npc": 250081,
+     "encounterID": 3339,
+     "wing": "초록 미로 (동)",
+     "order": 2,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": 50,
+       "what": "다음 보스 합류 (바엘로리안 → 바살투스 → 아스트라이아 → 다시)"
+      },
+      {
+       "at": 40,
+       "what": "지금 보스 떠남"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Vaelorian",
+       "what": "Chaos Brand(탱커 · 지옥불 바닥) · Fel Kindling(마법) · 변신 뒤 Chaotic Attack 운석"
+      },
+      {
+       "name": "Basaltus",
+       "what": "Boulder Toss(일직선) · Avalanche Wave(공대 · 띄움) · Curse of the Mountain(저주 · 속박)"
+      },
+      {
+       "name": "Astraea",
+       "what": "Arcane Bloom(마법 · 해제하면 폭발) · Phasic Rend(탱커 중첩 · 끝나면 공대 폭발) · Prismatic Aegis(정신 집중 보호막 · 공대 비전)"
+      },
+      {
+       "name": "Adds",
+       "what": "3마리씩 · 드라이어드 Poison Spear"
+      }
+     ],
+     "calls": [
+      "2번째 탱커 다음 보스 대기",
+      "바엘로리안은 가장자리로 끌고 다니기",
+      "꽃은 무리 밖에서 해제",
+      "저주 · 마법 · 독 해제",
+      "보호막 때 공대 치유"
+     ],
+     "dispels": [
+      {
+       "what": "Fel Kindling",
+       "type": "Magic"
+      },
+      {
+       "what": "Curse of the Mountain",
+       "type": "Curse"
+      },
+      {
+       "what": "Arcane Bloom",
+       "type": "Magic"
+      },
+      {
+       "what": "Poison Spear",
+       "type": "Poison"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "hp",
+       "at": [
+        52,
+        50,
+        42,
+        40
+       ],
+       "text": "보스 교대"
+      },
+      {
+       "trigger": "timer",
+       "what": "Avalanche Wave",
+       "text": "공대 피해"
+      },
+      {
+       "trigger": "timer",
+       "what": "Prismatic Aegis",
+       "text": "공대 치유"
+      }
+     ],
+     "hotfix": [
+      "12-16 세 보스 체력 -40% · 근접 -20% · 보호막 -40% · Boulder Toss -60% · Phasic Rend -25%"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/time-lost-battalion/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "sylvestris",
+     "en": "Sylvestris Dusksong",
+     "npc": 257638,
+     "encounterID": 3340,
+     "wing": "초록 미로 (동) · 마지막",
+     "order": 3,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": 78,
+       "what": "스톰레이스 착지 · 실베스트리스 무릎"
+      },
+      {
+       "at": 60,
+       "what": "올라타 함께 싸움"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Everlasting Bond",
+       "what": "스톰레이스와 체력 공유"
+      },
+      {
+       "name": "Charged Shot",
+       "what": "탱커 · 넉백",
+       "target": "탱커"
+      },
+      {
+       "name": "Rupture",
+       "what": "탱커 출혈"
+      },
+      {
+       "name": "Ricochet",
+       "what": "대상 + 주변"
+      },
+      {
+       "name": "Rain of Arrows",
+       "what": "바닥 화살비"
+      },
+      {
+       "name": "Lightning Aura",
+       "what": "자연 · 주변 피해",
+       "target": "여러 명"
+      },
+      {
+       "name": "Ruination",
+       "what": "저주 · 암흑 · 15초",
+       "target": "5명"
+      },
+      {
+       "name": "Storm Leap",
+       "what": "돌진 · 10m 감속"
+      }
+     ],
+     "calls": [
+      "넉백 뒤 2번째 탱커가 받기",
+      "저주 해제 담당",
+      "산개 · 번개 오라는 떨어지기",
+      "자연 저항"
+     ],
+     "dispels": [
+      {
+       "what": "Ruination",
+       "type": "Curse"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "hp",
+       "at": [
+        80,
+        62,
+        60
+       ],
+       "text": "단계 전환"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Ruination",
+       "text": "저주 해제"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -30% · Ricochet -40% · Storm Leap -30% · Ruination 15초 · 5명 · 30–35초"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/sylvestris-dusksong/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "gloomlurker",
+     "en": "Old Gloomlurker",
+     "npc": 250070,
+     "encounterID": 3338,
+     "wing": "숲속 지하 (북)",
+     "order": 1,
+     "tanks": 2,
+     "healers": 5,
+     "mechanics": [
+      {
+       "name": "Unnerving Mist",
+       "what": "가까이 와야 보임 · 물속에서 시작"
+      },
+      {
+       "name": "Beseech the Mists",
+       "what": "Mist-Forgotten Horror 무작위 위치"
+      },
+      {
+       "name": "Writhing Agony",
+       "what": "공포체가 죽을 때까지 공대 자연 피해"
+      },
+      {
+       "name": "Knockback",
+       "what": "탱커를 시야 밖으로",
+       "target": "탱커"
+      },
+      {
+       "name": "Foglurker",
+       "what": "강한 쫄"
+      }
+     ],
+     "calls": [
+      "탱커 먼저 입수 · 물 밖으로 나가면 초기화",
+      "공포체 찾는 담당 지정 후 집중",
+      "쫄 전담 탱커 + 힐",
+      "핑으로 위치 공유",
+      "자연 저항"
+     ],
+     "warn": [
+      {
+       "trigger": "add",
+       "what": "Mist-Forgotten Horror",
+       "text": "공포체 찾기"
+      },
+      {
+       "trigger": "add",
+       "what": "Foglurker",
+       "text": "쫄 탱커"
+      }
+     ],
+     "hotfix": [
+      "12-16 근접 -30% · 공포체 체력 -30% · Writhing Agony 3초 간격"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/old-gloomlurker/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "gharalis",
+     "en": "Gharalis the Abyssal",
+     "npc": 250075,
+     "encounterID": 3345,
+     "wing": "숲속 지하 (북)",
+     "order": 2,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": null,
+       "what": "진주 단계: 엘룬의 진주를 받침대에 (드루이드 수중 형상)"
+      },
+      {
+       "at": 0,
+       "what": "카트리스 등장 → 60%까지"
+      },
+      {
+       "at": null,
+       "what": "가랄리스 부활 (받는 피해 +20%) → 다시 0% → 카트리스 40%"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Vicious Bite",
+       "what": "출혈 20초",
+       "target": "탱커",
+       "duration": 20
+      },
+      {
+       "name": "Boiling Scream",
+       "what": "공대 30초 출혈 · 반복",
+       "duration": 30
+      },
+      {
+       "name": "Reeking Miasma",
+       "what": "감속 · 주변 자연 · 물에 뛰어들면 해제",
+       "target": "무작위"
+      },
+      {
+       "name": "Rotting Spit",
+       "what": "보라 웅덩이"
+      },
+      {
+       "name": "Unstable Possession",
+       "what": "부활 뒤 받는 피해 +20%"
+      }
+     ],
+     "calls": [
+      "가장자리에서 시작",
+      "물 가까이",
+      "부활 뒤 쿨 몰아 쓰기"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Vicious Bite"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "Reeking Miasma",
+       "text": "물로 뛰어드세요"
+      },
+      {
+       "trigger": "hp",
+       "what": "카트리스",
+       "at": [
+        62,
+        60,
+        42,
+        40
+       ],
+       "text": "카트리스 단계"
+      }
+     ],
+     "hotfix": [
+      "12-16 근접 · Boiling Scream -30% · Vicious Bite -40/-50% · 카트리스 피해 -25%"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/gharalis-the-abyssal/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "kathris",
+     "en": "Kathris the Haunted",
+     "npc": 250077,
+     "encounterID": 3346,
+     "wing": "숲속 지하 (북) · 마지막",
+     "order": 3,
+     "tanks": 1,
+     "healers": 4,
+     "phases": [
+      {
+       "at": 40,
+       "what": "전투 시작"
+      },
+      {
+       "at": 30,
+       "what": "Soul Tether 5명"
+      },
+      {
+       "at": 20,
+       "what": "Soul Tether 8명"
+      },
+      {
+       "at": 10,
+       "what": "Soul Tether 10명"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Soul Tether",
+       "what": "방 가운데로 순간이동 · 정신 집중 · 끝나면 웅덩이 + 혼령이 보스로"
+      },
+      {
+       "name": "Malady",
+       "what": "혼령이 닿으면 공대 암흑 중첩 5초"
+      },
+      {
+       "name": "Shrouding Bolt",
+       "what": "탱커 · 중첩마다 다음 화살 +100%",
+       "target": "탱커"
+      },
+      {
+       "name": "Aura of Fear",
+       "what": "여러 명 공포"
+      },
+      {
+       "name": "Shriek",
+       "what": "6초 침묵 · 차단",
+       "duration": 6
+      },
+      {
+       "name": "Haunt",
+       "what": "짧은 시전 · 공대 암흑"
+      }
+     ],
+     "calls": [
+      "순간이동 전 탱커가 가장자리로",
+      "혼령은 감속 · 기절 후 광역",
+      "비명 차단 순서",
+      "진동의 토템 · 공포의 수호물",
+      "암흑 저항",
+      "3번째 묶임은 쿨 몰아 끝내기도 가능"
+     ],
+     "interrupts": [
+      "Shriek"
+     ],
+     "warn": [
+      {
+       "trigger": "hp",
+       "at": [
+        32,
+        30,
+        22,
+        20,
+        12,
+        10
+       ],
+       "text": "Soul Tether"
+      },
+      {
+       "trigger": "timer",
+       "what": "Shriek",
+       "text": "차단"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Shrouding Bolt 중첩",
+       "text": "탱커"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -20% · Haunt 쿨 +15초 · Shriek · Shrouding Bolt 쿨 +5초 · 혼령 체력 -80%"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/kathris-the-haunted/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ],
+     "tierToken": "shoulders"
+    },
+    {
+     "key": "anara",
+     "en": "Anara Chillwind",
+     "npc": 249787,
+     "encounterID": 3341,
+     "wing": "남쪽 봉우리 (남)",
+     "order": 1,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": null,
+       "what": "달(비전) ↔ 그림자(암흑) 반복 · 끝에 Lunar Cascade 또는 Singularity"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Lunar / Umbral Fire",
+       "what": "탱커 · 끝나거나 해제되면 20m 피해 (12-16에 10m)",
+       "target": "탱커"
+      },
+      {
+       "name": "Lunar / Umbral Mark",
+       "what": "해제하면 Collapsing Star(감속) / Umbral Collapse(끌어당김)",
+       "target": "3명"
+      },
+      {
+       "name": "Starfall",
+       "what": "비전 광역"
+      },
+      {
+       "name": "Bulwark",
+       "what": "단계 전환 전 보호막 · 치면 마나 소진"
+      },
+      {
+       "name": "Lunar Cascade",
+       "what": "정신 집중 · 넉백 3번"
+      },
+      {
+       "name": "Singularity",
+       "what": "가운데 블랙홀 · 빨려 들면 즉사"
+      }
+     ],
+     "calls": [
+      "표식은 바깥 가장자리에서 해제",
+      "탱커 교대 · 디버프는 무리 밖",
+      "보호막 땐 딜 멈춤",
+      "큰 기술은 경사로 아래 시야 차단",
+      "암흑 저항"
+     ],
+     "dispels": [
+      {
+       "what": "Lunar / Umbral Mark",
+       "type": "Magic",
+       "where": "바깥 가장자리"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "Mark",
+       "text": "가장자리에서 해제"
+      },
+      {
+       "trigger": "timer",
+       "what": "Bulwark",
+       "text": "딜 멈춤"
+      },
+      {
+       "trigger": "timer",
+       "what": "Singularity",
+       "text": "블랙홀 · 멀리"
+      }
+     ],
+     "hotfix": [
+      "12-16 Lunar Mark 3명 · Expulsion 10m · Starfall -30% · Singularity 1초 간격"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/anara-chillwind/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "minderel",
+     "en": "Elder Minderel",
+     "npc": 253861,
+     "encounterID": 3342,
+     "wing": "남쪽 봉우리 (남)",
+     "order": 2,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": null,
+       "what": "1단계: 보스 무적(Thorns Aura) · 곰 알라로를 꽉 채워 치유"
+      },
+      {
+       "at": null,
+       "what": "2단계: 보스 합류 (여사냥꾼 둘 먼저 처치)"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Huntresses",
+       "what": "Strength of the Moon · Lucent Beam · 50%에 Lunar Rage"
+      },
+      {
+       "name": "Druid of the Talon",
+       "what": "알라로에 Debilitate"
+      },
+      {
+       "name": "Druid of the Claw",
+       "what": "곰 · 강함"
+      },
+      {
+       "name": "Faerie Fire",
+       "what": "탱커 방어도 감소",
+       "target": "탱커"
+      },
+      {
+       "name": "Moonfire",
+       "what": "공대 비전 지속 피해"
+      },
+      {
+       "name": "Prismatic Affliction",
+       "what": "여러 명 해제 가능 지속 피해 (독 · 저주 등)",
+       "target": "4명"
+      },
+      {
+       "name": "Cyclone",
+       "what": "보스 앞 방향 회오리"
+      }
+     ],
+     "calls": [
+      "여사냥꾼 먼저",
+      "발톱 드루이드 묶고 끌기",
+      "얼음 발판에 모아 광역",
+      "요정의 불꽃 탱커 교대",
+      "해제 담당",
+      "마나 관리"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Faerie Fire"
+      }
+     ],
+     "dispels": [
+      {
+       "what": "Prismatic Affliction",
+       "type": "Poison/Curse/..."
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "add",
+       "what": "Huntress 50%",
+       "text": "Lunar Rage · 멀리"
+      },
+      {
+       "trigger": "timer",
+       "what": "Cyclone",
+       "text": "보스 앞 피하기"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Faerie Fire",
+       "text": "탱커 교대"
+      }
+     ],
+     "hotfix": [
+      "12-16 알라로 · 보스 체력 -20% · Prismatic 쿨 +15초 · Moonfire -20/-35% · Cyclone 쿨 +20초"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/elder-minderel/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "stillwind",
+     "en": "Tracker Stillwind",
+     "npc": 250074,
+     "encounterID": 3343,
+     "wing": "남쪽 봉우리 (남) · 마지막",
+     "order": 3,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": 15,
+       "what": "광폭화"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Pierce Armor",
+       "what": "방어도 -75% 15초",
+       "target": "탱커",
+       "duration": 15
+      },
+      {
+       "name": "Chilling Blade",
+       "what": "냉기 중첩 · 감속",
+       "target": "탱커"
+      },
+      {
+       "name": "Serrated Barb",
+       "what": "5명 강타 + 12초 출혈",
+       "target": "5명",
+       "duration": 12
+      },
+      {
+       "name": "Multi-Shot",
+       "what": "조준 원뿔"
+      },
+      {
+       "name": "Burning Blade",
+       "what": "탱커 + 주변 화염"
+      },
+      {
+       "name": "Freezing Arrow",
+       "what": "무작위 3명 발밑 얼음 덫",
+       "target": "3명"
+      },
+      {
+       "name": "Howling Wind",
+       "what": "밀어내기 2번"
+      }
+     ],
+     "calls": [
+      "보스 뒤에 모이기",
+      "다중 사격 오면 함께 이동",
+      "밀어내기는 가운데로 (절벽)",
+      "탱커 교대",
+      "쿨은 15%에",
+      "냉기 저항"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Pierce Armor",
+       "dur": 15
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "what": "Howling Wind",
+       "text": "가운데로"
+      },
+      {
+       "trigger": "hp",
+       "at": [
+        17,
+        15
+       ],
+       "text": "광폭화 · 쿨"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Pierce Armor",
+       "text": "탱커 교대"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -30% · 근접 -15% · Thrash · Biting Chill 삭제 · Serrated Barb 5명 · 쿨 +15초 · Multi-Shot -30%"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/tracker-stillwind/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ],
+     "tierToken": "feet"
+    },
+    {
+     "key": "council",
+     "en": "Council of Thorns",
+     "npc": 250080,
+     "encounterID": 3347,
+     "wing": "뿌리 첨탑 · 마지막 1",
+     "order": 1,
+     "tanks": 3,
+     "healers": 4,
+     "mechanics": [
+      {
+       "name": "Shared health",
+       "what": "4명 체력 공유"
+      },
+      {
+       "name": "Mave Whisperwind",
+       "what": "Tranquility(치유 · 최우선 차단) · Rejuvenation(해제) · Lunar Guidance · Sunfire"
+      },
+      {
+       "name": "Baelin Ashleaf",
+       "what": "30초마다 표범/곰 · 곰 끝나면 10초 기절 · 받는 피해 +25% · Tiger's Fury · Empowering Roar"
+      },
+      {
+       "name": "Lady Starsong",
+       "what": "20m Astral Influence · Moonfire(해제하면 웅덩이) · Mass Insect Swarm(독 5명)"
+      },
+      {
+       "name": "Elder Sendariel",
+       "what": "20m 치유 감소 오라 · 나무정령 6 · Barkskin · Hurricane"
+      }
+     ],
+     "calls": [
+      "평온 1순위 차단",
+      "회복 · 달빛 · 독 해제 · 마법 정화",
+      "사냥꾼 평정 사격으로 호랑이의 분노",
+      "보스끼리 20m 넘게",
+      "보호기사가 정령",
+      "탱커 2–4 (흑마법사가 스타송 원거리 탱킹 가능)"
+     ],
+     "dispels": [
+      {
+       "what": "Rejuvenation",
+       "type": "Magic (offensive)"
+      },
+      {
+       "what": "Moonfire",
+       "type": "Magic"
+      },
+      {
+       "what": "Mass Insect Swarm",
+       "type": "Poison"
+      }
+     ],
+     "interrupts": [
+      "Tranquility"
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "every": 30,
+       "text": "바엘린 형상 교대 · 곰 끝나면 10초 딜 구간"
+      },
+      {
+       "trigger": "timer",
+       "what": "Tranquility",
+       "text": "차단!"
+      },
+      {
+       "trigger": "add",
+       "what": "나무정령",
+       "text": "정령 광역"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -15% · 정령 -50% · Hurricane 쿨 +15초 · Mass Insect Swarm 5명 · Empowering Roar 5% · 시야 차단 불가로 변경"
+     ],
+     "sources": [
+      "https://www.warcrafttavern.com/forever/guides/council-of-thorns/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "nythus",
+     "en": "Nythus the Dreambound",
+     "npc": 250078,
+     "encounterID": 3348,
+     "wing": "뿌리 첨탑 · 마지막 2",
+     "order": 2,
+     "tanks": 2,
+     "healers": 6,
+     "phases": [
+      {
+       "at": null,
+       "what": "기력 가득 → Unstable Dream (날개 · 공대 큰 피해 · 마나 회복 · 가속) → 약 10초 기절 · 받는 피해 2배"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Breath of Decay",
+       "what": "탱커 원뿔 중첩",
+       "target": "탱커"
+      },
+      {
+       "name": "Emerald Lightning",
+       "what": "튈수록 세지는 연쇄 · 기력이 찰 때까지 반복"
+      },
+      {
+       "name": "Crushing Brambles",
+       "what": "사람을 가둠 · 25초 시전 끝나면 죽음 · 기절 안 됨",
+       "duration": 25
+      },
+      {
+       "name": "Unstable Dream",
+       "what": "기력 가득"
+      }
+     ],
+     "calls": [
+      "2중첩마다 탱커 교대",
+      "2–3명 소조로 넓게 산개",
+      "근접은 조 사이에 서지 않기",
+      "가시덤불 즉시 처치",
+      "기절 10초에 물약 · 쿨 · 장신구"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Breath of Decay",
+       "at": 2
+      }
+     ],
+     "groups": [
+      "2–3명 소조 여럿 · 조 사이 간격 넓게"
+     ],
+     "warn": [
+      {
+       "trigger": "debuff",
+       "what": "Breath of Decay",
+       "at": 2,
+       "text": "탱커 교대"
+      },
+      {
+       "trigger": "add",
+       "what": "Crushing Brambles",
+       "text": "덤불 처치 (25초)",
+       "dur": 25
+      },
+      {
+       "trigger": "timer",
+       "what": "기절",
+       "dur": 10,
+       "text": "쿨 · 물약"
+      }
+     ],
+     "hotfix": [
+      "12-10 너프",
+      "12-16 체력 -20% · 근접 -25% · 번개 -40% · 덤불 체력 -30% · 시전 25초",
+      "12-17 12-16 피해 감소는 되돌림"
+     ],
+     "sources": [
+      "https://conquestcapped.com/guides/wow-forever/nythus-the-dreambound/",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ]
+    },
+    {
+     "key": "wildking",
+     "en": "The Wild King",
+     "npc": 250079,
+     "encounterID": 3349,
+     "wing": "뿌리 첨탑 · 마지막 3",
+     "order": 3,
+     "tanks": 2,
+     "healers": 5,
+     "phases": [
+      {
+       "at": 85,
+       "what": "Dreamfall/Skyfall 공대 자연 지속 피해 시작"
+      },
+      {
+       "at": 65,
+       "what": "Convoke the Spirits: 8초마다 영혼이 한 명 추적 · 닿으면 10m 폭발"
+      },
+      {
+       "at": 45,
+       "what": "15초 시전 → Wild Form (Assimilation 웅덩이 3 · 보스 치유)"
+      }
+     ],
+     "mechanics": [
+      {
+       "name": "Spider Form",
+       "what": "Silken Tomb 5명 고치 · Malignancy 독 5명 30초"
+      },
+      {
+       "name": "Dread Raven Form",
+       "what": "Dreadful Screech 5명 공포 10초 · Dire Laceration(탱커 · 받는 치유 -50% 30초)"
+      },
+      {
+       "name": "Thunder Lizard Form",
+       "what": "Savage Slam 3초 시전 돌진 · 주변 기절 · Chain Lightning"
+      },
+      {
+       "name": "Forms",
+       "what": "30초마다 무작위 · 같은 형상 연속 없음"
+      },
+      {
+       "name": "Convoke the Spirits",
+       "what": "Wild Spirit 추적 · 폭발"
+      },
+      {
+       "name": "Assimilation",
+       "what": "초록 웅덩이 · 피해 + 보스 치유"
+      }
+     ],
+     "calls": [
+      "열상마다 탱커 교대",
+      "거미 땐 보스에 모여 고치 광역 (65% 뒤 고블린 폭파 장치)",
+      "도마뱀 땐 원거리 · 힐러 보스 뒤, 근접 · 탱커 옆 최대 거리",
+      "연쇄 번개는 탱커에게만 (마력 해일 토템)",
+      "진동 · 독 정화 토템은 탱커 조부터",
+      "영혼은 보스를 지나치게 끌기",
+      "웅덩이 밖 · Wild Form에 쿨"
+     ],
+     "tankSwap": [
+      {
+       "debuff": "Dire Laceration",
+       "at": 1
+      }
+     ],
+     "dispels": [
+      {
+       "what": "Malignancy",
+       "type": "Poison"
+      }
+     ],
+     "warn": [
+      {
+       "trigger": "timer",
+       "every": 30,
+       "text": "형상 교대"
+      },
+      {
+       "trigger": "castTarget",
+       "spell": "Savage Slam",
+       "text": "돌진 대상"
+      },
+      {
+       "trigger": "hp",
+       "at": [
+        87,
+        85,
+        67,
+        65,
+        47,
+        45
+       ],
+       "text": "단계 전환"
+      },
+      {
+       "trigger": "add",
+       "what": "Wild Spirit",
+       "every": 8,
+       "text": "영혼 · 추적 대상"
+      },
+      {
+       "trigger": "debuff",
+       "what": "Dire Laceration",
+       "text": "탱커 교대"
+      }
+     ],
+     "hotfix": [
+      "12-16 체력 -40% · 근접 -30% · Dreamfall -60% · 열상 -35/-40% · 고치 체력 -30% · 영혼 체력 -25% · 폭발 -50%"
+     ],
+     "sources": [
+      "https://conquestcapped.com/guides/wow-forever/the-wild-king/",
+      "https://mobalytics.gg/wow-forever/raids/wild-king-boss-guide",
+      "https://www.theclick.gg/wow-forever-december-16-hotfix/"
+     ],
+     "tierToken": "chest"
+    }
+   ]
+  }
+ ]
+}
