@@ -2116,7 +2116,7 @@ function M:BuildCD()
 	f.foot = Ink:Text(f, F.sans, 10, C.muted, "LEFT")
 	f.foot:SetWidth(CDW - 28)
 	f.foot:SetWordWrap(true)
-	f.foot:SetText("FOA 쓰는 사람: 가진 기술 · 남은 시간이 정확해요\n나머지: 직업 기본 기술 + 쓰는 걸 본 기술\n전투 중에는 남의 시전이 숨겨질 수 있어요")
+	f.foot:SetText("FOA 쓰는 사람: 가진 기술 · 남은 시간이 정확해요\n나머지: 전투 중 사용은 게임이 감춰요 · ? = 준비됐는지 모름\n방벽 · 회피처럼 버프가 붙는 생존기는 버프로 확인해요")
 	local t = 0
 	f:SetScript("OnUpdate", function(_, el)
 		t = t + el
@@ -2179,7 +2179,7 @@ function M:PaintCD(force)
 	f.chips:Reset()
 	local now = GetTime()
 	local y = 72
-	local ready, wait = 0, 0
+	local ready, wait, unk = 0, 0, 0
 	for _, g in ipairs(groups) do
 		local r = f.rows:Get()
 		r:ClearAllPoints()
@@ -2202,8 +2202,15 @@ function M:PaintCD(force)
 				txt = txt .. "  |cffB4B8BF" .. FmtCD(rem) .. "|r"
 				c.bg:SetVertexColor(1, 1, 1, 0.05)
 				wait = wait + 1
-				local SRC = { guess = "적 시전이 끊긴 순간으로 추정", seen = "시전을 직접 확인", comm = "그 사람의 FOA 가 알려 줌", self = "내가 씀", demo = "예시" }
+				local SRC = { guess = "적 시전이 끊긴 순간으로 추정", seen = "시전을 직접 확인", aura = "버프로 확인", comm = "그 사람의 FOA 가 알려 줌", self = "내가 씀", demo = "예시" }
 				tip[#tip + 1] = "남은 시간 " .. FmtCD(rem) .. " · " .. (SRC[w.src] or "")
+			elseif not w.told then
+				-- FOA 를 안 쓰는 사람: 전투 중 사용은 감춰져서 준비됐다고 단정하지 않는다
+				txt = txt .. "  |cff8E939B?|r"
+				c.bg:SetVertexColor(1, 1, 1, 0.03)
+				unk = unk + 1
+				tip[#tip + 1] = "준비됐는지 모름 (추정)"
+				tip[#tip + 1] = "FOA 를 안 써서 전투 중에 쓴 건 안 보여요"
 			else
 				txt = txt .. "  |cff6FD39A준비|r"
 				c.bg:SetVertexColor(C.green[1], C.green[2], C.green[3], 0.12)
@@ -2223,7 +2230,7 @@ function M:PaintCD(force)
 		r:SetHeight(cy + 22)
 		y = y + cy + 22 + 8
 	end
-	f.sum:SetText(#groups > 0 and string.format("준비 %d · 대기 %d", ready, wait) or "")
+	f.sum:SetText(#groups > 0 and (string.format("준비 %d · 대기 %d", ready, wait) .. (unk > 0 and string.format(" · 모름 %d", unk) or "")) or "")
 	f.empty:ClearAllPoints()
 	f.empty:SetPoint("TOPLEFT", 14, -y)
 	if #groups == 0 then
@@ -2249,7 +2256,7 @@ function M:AnnounceCD()
 		local a, b = {}, {}
 		for _, w in ipairs(g.who) do
 			local n = (w.name:gsub("%-.*$", ""))
-			if w.st then b[#b + 1] = n .. " " .. FmtCD(w.st.start + w.st.dur - now) else a[#a + 1] = n end
+			if w.st then b[#b + 1] = n .. " " .. FmtCD(w.st.start + w.st.dur - now) else a[#a + 1] = n .. (w.told and "" or "?") end
 		end
 		if #a > 0 then rdy[#rdy + 1] = g.e.name .. "(" .. table.concat(a, ", ") .. ")" end
 		if #b > 0 then wt[#wt + 1] = g.e.name .. "(" .. table.concat(b, ", ") .. ")" end

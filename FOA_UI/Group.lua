@@ -926,11 +926,15 @@ end
 --  어디서 알아내나 (믿을 만한 순)
 --   ① 내가 쓴 기술: 내 시전은 주문 번호가 공개 → 실제 재사용 시간까지 읽어서 배운다 (Ink.db.cdLearn)
 --   ② FOA 쓰는 파티원: 자기 기술을 쓰면 애드온 메시지(FOACD)로 남은 시간을 알려 준다 → 전투 중에도 정확
---   ③ 다른 파티원 시전: 주문 번호가 공개일 때만 (포에버는 전투 중 남의 주문 번호를 감출 수 있다)
---   ④ 차단 추정: 적 시전이 끊긴 그 순간 감춰진 시전을 한 차단 직업이 딱 한 명이면 그 사람의 차단으로
---  파티 칸: 그 직업 기본 기술 + 한 번이라도 본 기술 (쓸 수 있으면 밝게 · 대기 중이면 어둡게 + 남은 시간)
+--   ③ 다른 파티원 시전: 주문 번호가 공개일 때만 (포에버는 전투 중 남의 주문 번호를 감춘다 · 시전 GUID 가 공개면 거기서 번호를 읽는다)
+--   ④ 파티원 버프: 방벽 · 회피 · 무적처럼 버프가 붙는 생존기는 버프가 보이면 그때 시작으로 (전투 중 버프가 감춰지면 전투 끝나고 남아 있는 것만)
+--   ⑤ 차단 추정: 적 시전이 끊긴 그 순간 감춰진 시전을 한 차단 직업이 딱 한 명이면 그 사람의 차단으로
+--  파티 칸: 그 직업 기본 기술 + 한 번이라도 본 기술 (대기 중이면 어둡게 + 남은 시간)
+--   FOA 를 안 쓰는 사람의 "쓰는 걸 못 본" 기술은 준비됐다고 단정하지 않고 흐리게 + ? (추정)
 --  공격대 칸: 대기 중인 것만 작게 두 개
---  조사 기록: Ink.db.cdProbe (전투 안/밖에서 무엇이 감춰지는지 · 메시지가 오가는지 · [이름] = { 전투, 밖 })
+--  보스전 등에서 애드온 메시지가 막히면 모아 뒀다가 다시 열릴 때 남은 시간으로 보낸다
+--  조사 기록: Ink.db.groupCdProbe (전투 안/밖에서 무엇이 감춰지는지 · 메시지가 오가는지 · [이름] = { 전투, 밖 })
+--   (예전 이름 cdProbe 는 가방 모듈의 장신구 쿨 조사와 이름이 겹쳐 서로 지웠다)
 -------------------------------------------------------------------------------
 do
 	-- { 기본 주문 번호, 재사용(초), 종류, 직업 기본 기술 } · 순위가 다른 같은 기술은 이름으로 묶는다
@@ -954,8 +958,9 @@ do
 	local CAT_ORDER = { int = 1, def = 2, raid = 3 }
 	local CAT_COL = { int = C.accent, def = C.green, raid = C.healer or C.mana }
 	local CAT_LABEL = { int = "차단 · 기절", def = "생존기", raid = "공생기 · 외부 생존기" }
-	local SRC_RANK = { demo = 0, guess = 1, seen = 2, comm = 3, self = 4 }
+	local SRC_RANK = { demo = 0, guess = 1, aura = 2, seen = 2, comm = 3, self = 4 }
 	local SRC_LABEL = { demo = "테스트 모드 예시", guess = "적 시전이 끊긴 순간으로 추정 (틀릴 수 있어요)", seen = "시전을 직접 확인",
+		aura = "그 사람에게 붙은 버프로 확인",
 		comm = "그 사람의 FOA 가 알려 줌", self = "내가 씀" }
 	local PREFIX = "FOACD"
 	local issecret = issecretvalue or function() return false end
@@ -999,10 +1004,10 @@ do
 	end
 
 	local function Probe()
-		local p = Ink.db.cdProbe
+		local p = Ink.db.groupCdProbe
 		if type(p) ~= "table" or p.v ~= 1 then
 			p = { v = 1, n = {}, list = {} }
-			Ink.db.cdProbe = p
+			Ink.db.groupCdProbe = p
 		end
 		return p
 	end
@@ -1103,17 +1108,40 @@ do
 		local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, ch)
 		if ok and (res == nil or res == true or res == 0) then
 			Count("메시지_보냄")
-		else
-			Count("메시지_실패")
-			Note("메시지 실패 %s %s", ch, tostring(res))
+			return true
 		end
+		Count("메시지_실패")
+		Note("메시지 실패 %s %s", ch, tostring(res))
+		return false
 	end
-	local function SendState(e)
+	-- 보스전 · 쐐기처럼 애드온 메시지가 막히는 동안 못 보낸 내 대기시간: 다시 열리면 그때 남은 시간으로
+	local pending, retryOn = {}, false
+	local SendState
+	local function Retry()
+		if retryOn then return end
+		retryOn = true
+		C_Timer.After(3, function()
+			retryOn = false
+			local left = false
+			for id, e in pairs(pending) do
+				pending[id] = nil
+				if not SendState(e) then left = true end
+			end
+			if left then Retry() end
+		end)
+	end
+	SendState = function(e)
 		local st = myKey and Active(myKey, e)
-		if not st then return end
+		if not st then pending[e.id] = nil return true end
 		local rem = st.start + st.dur - GetTime()
-		if rem < 1 then return end
-		Send(string.format("s:%d:%d:%d", e.id, math.floor(rem + 0.5), math.floor(st.dur + 0.5)))
+		if rem < 1 then pending[e.id] = nil return true end
+		if Send(string.format("s:%d:%d:%d", e.id, math.floor(rem + 0.5), math.floor(st.dur + 0.5))) then
+			pending[e.id] = nil
+			return true
+		end
+		pending[e.id] = e
+		Retry()
+		return false
 	end
 
 	local function OwnCast(e, spellID, now)
@@ -1138,13 +1166,18 @@ do
 		end)
 	end
 
-	local function OnCast(unit, spellID)
+	local function OnCast(unit, spellID, castGUID)
 		local owner, isPet = Owner(unit)
 		if not owner then return end
 		local key = Key(owner)
 		if not key then return end
 		if key == myKey and owner ~= "player" then return end -- 내 시전은 player 쪽에서 한 번만
 		local now = GetTime()
+		-- 주문 번호가 감춰져도 시전 GUID("Cast-3-…-주문번호-…")가 공개면 거기서 읽는다
+		if issecret(spellID) and owner ~= "player" and type(castGUID) == "string" and not issecret(castGUID) then
+			local id = tonumber(castGUID:match("^Cast%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+			if id then spellID = id; Count("파티시전_GUID로읽음") end
+		end
 		if issecret(spellID) then
 			if owner == "player" then
 				Count(isPet and "내소환수시전_비공개" or "내시전_비공개")
@@ -1196,6 +1229,77 @@ do
 		if kind == "s" and e then
 			local rem, dur = tonumber(b), tonumber(c)
 			if rem and dur and rem > 0 then Start(key, e, GetTime() - (dur - rem), dur, "comm") end
+		end
+	end
+
+	-- ④ 파티원 버프로 생존기 · 외부 생존기 알아내기
+	--  버프 번호가 시전 번호와 다른 것만 따로 (나머지는 같은 번호거나 같은 이름)
+	local AURA_ALIAS = { [12976] = 12975, [11327] = 1856, [11329] = 1856, [26888] = 1856 }
+	local function AuraEntry(a)
+		local id, n = a.spellId, a.name
+		if issecret(id) then return nil, true end
+		if not built then Build() end
+		local e = type(id) == "number" and BYID[AURA_ALIAS[id] or id]
+		if not e and type(n) == "string" and not issecret(n) then e = BYNAME[n] end
+		if e and (e.cat == "def" or e.cat == "raid") then return e end
+	end
+	-- 누가 썼나: 버프를 건 사람(공개일 때) · 아니면 자기 생존기는 버프가 붙은 사람 · 외부 생존기는 그 직업이 파티에 한 명일 때만
+	local function AuraOwner(unit, a, e)
+		local su = a.sourceUnit
+		if type(su) == "string" and not issecret(su) then
+			local o = Owner(su)
+			if o then return o end
+		end
+		local key = Key(unit)
+		if e.cat == "def" and key and clsOf[key] == e.cls then return unit end
+		local hit, n = nil, 0
+		for g, c in pairs(clsOf) do
+			if c == e.cls and unitOf[g] and UnitExists(unitOf[g]) then n = n + 1; hit = unitOf[g] end
+		end
+		if n == 1 then return hit end
+	end
+	local function AuraSeen(unit, a, scan)
+		local e, hidden = AuraEntry(a)
+		if hidden then Count("파티버프_비공개") return end
+		if not e then return end
+		local owner = AuraOwner(unit, a, e)
+		if not owner or owner == "player" then return end -- 내 기술은 내 시전으로 이미 정확
+		local key = Key(owner)
+		if not key or key == myKey or clsOf[key] ~= e.cls then return end
+		local now = GetTime()
+		local exp, dur = a.expirationTime, a.duration
+		local start
+		if not issecret(exp) and not issecret(dur) and type(exp) == "number" and type(dur) == "number" and dur > 0 and exp > 0 then
+			start = exp - dur
+		elseif not scan then
+			start = now   -- 방금 붙은 버프 = 방금 씀
+		end
+		if not start or Active(key, e, now) then return end
+		Count("파티버프_공개")
+		Note("%s 버프 %s", owner, e.name or "?")
+		Start(key, e, start, Learned(e), "aura")
+	end
+	local function OnAura(unit, info)
+		if type(info) ~= "table" or issecret(info) then return end
+		local added = info.addedAuras
+		if type(added) ~= "table" or issecret(added) then return end
+		for _, a in ipairs(added) do
+			if type(a) == "table" and not issecret(a) then pcall(AuraSeen, unit, a) end
+		end
+	end
+	-- 전투가 끝나면 아직 남아 있는 생존기 버프를 한 번 훑는다 (전투 중 버프가 감춰졌을 때 시작 시각을 되살림)
+	local function ScanGroupAuras()
+		if not ns.ReadAuras then return end
+		local units = {}
+		if IsInRaid() then for i = 1, GetNumGroupMembers() do units[#units + 1] = "raid" .. i end
+		else for i = 1, 4 do units[#units + 1] = "party" .. i end end
+		for _, u in ipairs(units) do
+			if UnitExists(u) and not UnitIsUnit(u, "player") then
+				local list = ns.ReadAuras(u, "HELPFUL", 40)
+				for _, a in ipairs(list or {}) do
+					if type(a) == "table" and not issecret(a) then pcall(AuraSeen, u, a, true) end
+				end
+			end
 		end
 	end
 
@@ -1270,8 +1374,12 @@ do
 		if rem > 0 then
 			GameTooltip:AddLine("남은 시간  " .. FmtTime(rem), C.text[1], C.text[2], C.text[3])
 			GameTooltip:AddLine(SRC_LABEL[d.st.src] or "", C.muted[1], C.muted[2], C.muted[3])
+		elseif d.guess then
+			GameTooltip:AddLine("준비됐는지 모름 (추정)", C.muted[1], C.muted[2], C.muted[3])
+			GameTooltip:AddLine("FOA 를 안 쓰는 파티원이라 전투 중에 쓴 건 게임이 애드온에 감춰요", C.muted[1], C.muted[2], C.muted[3], true)
+			GameTooltip:AddLine("전투 밖에서 쓰거나 · 방벽처럼 버프가 보이면 그때부터 세요", C.muted[1], C.muted[2], C.muted[3], true)
 		else
-			GameTooltip:AddLine("쓸 수 있음 (쓰는 걸 아직 못 봤거나 대기시간이 끝남)", C.green[1], C.green[2], C.green[3], true)
+			GameTooltip:AddLine("쓸 수 있음", C.green[1], C.green[2], C.green[3])
 		end
 		GameTooltip:Show()
 	end
@@ -1301,6 +1409,11 @@ do
 		safe(b.cd.SetHideCountdownNumbers, b.cd, raid and true or false)
 		if not raid and b.cd.SetCountdownAbbrevThreshold then safe(b.cd.SetCountdownAbbrevThreshold, b.cd, 90) end
 		b.cd:SetScript("OnCooldownDone", function() M:CDPaint(f, true) end)
+		-- 추정 표시: FOA 를 안 쓰는 사람의 아직 못 본 기술 (준비됐는지 모름)
+		b.q = Ink:Text(b, F.latinB, 10, C.text, "RIGHT")
+		b.q:SetPoint("BOTTOMRIGHT", 1, -1)
+		b.q:SetText("?")
+		b.q:Hide()
 		if not raid then
 			b:EnableMouse(true)
 			b:SetScript("OnEnter", IconTip)
@@ -1339,9 +1452,10 @@ do
 		if on and key and cls then
 			if not built then Build() end
 			local now, k = GetTime(), known[key]
+			local sure = told[key] or key == myKey or f.cdFake
 			for _, e in ipairs(BYCLS[cls] or {}) do
 				local st = Active(key, e, now)
-				if st or (not f.cdRaid and (e.base or (k and k[e.id]))) then show[#show + 1] = { e = e, st = st } end
+				if st or (not f.cdRaid and (e.base or (k and k[e.id]))) then show[#show + 1] = { e = e, st = st, guess = not st and not sure } end
 			end
 			table.sort(show, SortCD)
 		end
@@ -1359,15 +1473,23 @@ do
 						b.icon:SetAlpha(f.cdRaid and 1 or 0.8)
 						b.skin.border:SetVertexColor(col[1], col[2], col[3], f.cdRaid and 0.9 or 0.35)
 						b.cd:SetCooldown(d.st.start, d.st.dur)
+					elseif d.guess then
+						-- 준비됐는지 모름: 흐리게 + ? (준비됐다고 단정하지 않는다)
+						b.icon:SetDesaturated(false)
+						b.icon:SetAlpha(0.45)
+						b.skin.border:SetVertexColor(col[1], col[2], col[3], 0.3)
+						safe(b.cd.Clear, b.cd)
 					else
 						b.icon:SetDesaturated(false)
 						b.icon:SetAlpha(1)
 						b.skin.border:SetVertexColor(col[1], col[2], col[3], 0.9)
 						safe(b.cd.Clear, b.cd)
 					end
+					if b.q then b.q:SetShown(d.guess and true or false) end
 					b:Show()
 				else
 					safe(b.cd.Clear, b.cd)
+					if b.q then b.q:Hide() end
 					b:Hide()
 				end
 			end
@@ -1485,7 +1607,8 @@ do
 		myKey = PlainGUID("player")
 		if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
 		local ev = CreateFrame("Frame")
-		for _, n in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do
+		for _, n in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED",
+			"UNIT_AURA", "PLAYER_REGEN_ENABLED", "ENCOUNTER_END" }) do
 			pcall(ev.RegisterEvent, ev, n)
 		end
 		local queued, lastAsk, lastN = false, 0, 0
@@ -1494,7 +1617,15 @@ do
 			if event == "UNIT_SPELLCAST_SUCCEEDED" then
 				if issecret(a1) or type(a1) ~= "string" then return end
 				local c = a1:byte(1)
-				if c == 112 or c == 114 then OnCast(a1, a3) end -- p(layer · party · pet) · r(aid)
+				if c == 112 or c == 114 then OnCast(a1, a3, a2) end -- p(layer · party · pet) · r(aid)
+			elseif event == "UNIT_AURA" then
+				-- 파티 · 공격대 칸 사람만 (나 · 이름표 · 대상은 빼고)
+				if issecret(a1) or type(a1) ~= "string" then return end
+				local c = a1:byte(1)
+				if (c == 112 or c == 114) and a1:byte(2) == 97 and not a1:find("pet", 1, true) then OnAura(a1, a2) end
+			elseif event == "PLAYER_REGEN_ENABLED" or event == "ENCOUNTER_END" then
+				if event == "PLAYER_REGEN_ENABLED" then C_Timer.After(0.5, function() pcall(ScanGroupAuras) end) end
+				if next(pending) then Retry() end
 			elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
 				OnInterrupted(a1, a4)
 			elseif event == "CHAT_MSG_ADDON" then
