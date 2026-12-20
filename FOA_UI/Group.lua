@@ -1005,8 +1005,8 @@ do
 
 	local function Probe()
 		local p = Ink.db.groupCdProbe
-		if type(p) ~= "table" or p.v ~= 1 then
-			p = { v = 1, n = {}, list = {} }
+		if type(p) ~= "table" or p.v ~= 2 then
+			p = { v = 2, n = {}, list = {} }
 			Ink.db.groupCdProbe = p
 		end
 		return p
@@ -1020,7 +1020,7 @@ do
 	end
 	local function Note(fmt, ...)
 		local p = Probe()
-		if #p.list >= 120 then return end
+		if #p.list >= 80 then table.remove(p.list, 1) end -- 오래된 것부터 버림 (예전엔 꽉 차면 새 기록이 안 남았다)
 		p.list[#p.list + 1] = table.concat({ date("%m-%d %H:%M:%S"), GetRealZoneText and GetRealZoneText() or "",
 			InCombatLockdown() and "전투" or "밖", string.format(fmt, ...) }, "|")
 	end
@@ -1102,16 +1102,34 @@ do
 		if IsInRaid() then return "RAID" end
 		if IsInGroup() then return "PARTY" end
 	end
+	-- 전장 · 보스전 등에서는 애드온 메시지가 통째로 잠긴다 (보내면 11 = 잠김)
+	--  잠긴 동안은 보내 보지도 않고, 잠김이 풀릴 만한 때(전투 끝 · 보스 끝 · 지역 이동 · 60초 뒤)에 다시
+	local lockUntil, lastFail = 0, nil
+	local function Locked()
+		local f = C_ChatInfo and C_ChatInfo.InChatMessagingLockdown
+		if f then
+			local ok, v = pcall(f)
+			if ok and v == true then return true end
+		end
+		return GetTime() < lockUntil
+	end
 	local function Send(msg)
 		local ch = Channel()
 		if not ch or not (C_ChatInfo and C_ChatInfo.SendAddonMessage) then return end
+		if Locked() then Count("메시지_잠김") return false end
 		local ok, res = pcall(C_ChatInfo.SendAddonMessage, PREFIX, msg, ch)
 		if ok and (res == nil or res == true or res == 0) then
 			Count("메시지_보냄")
+			lastFail = nil
 			return true
 		end
 		Count("메시지_실패")
-		Note("메시지 실패 %s %s", ch, tostring(res))
+		-- 3 · 8 = 너무 자주 (잠깐 뒤 다시) · 그 밖(11 잠김 등) = 한동안 보내지 않음
+		if res ~= 3 and res ~= 8 then lockUntil = GetTime() + 60 end
+		if lastFail ~= tostring(res) then
+			lastFail = tostring(res)
+			Note("메시지 실패 %s %s", ch, lastFail)
+		end
 		return false
 	end
 	-- 보스전 · 쐐기처럼 애드온 메시지가 막히는 동안 못 보낸 내 대기시간: 다시 열리면 그때 남은 시간으로
@@ -1120,7 +1138,7 @@ do
 	local function Retry()
 		if retryOn then return end
 		retryOn = true
-		C_Timer.After(3, function()
+		C_Timer.After(Locked() and 60 or 3, function()
 			retryOn = false
 			local left = false
 			for id, e in pairs(pending) do
@@ -1279,12 +1297,31 @@ do
 		Note("%s 버프 %s", owner, e.name or "?")
 		Start(key, e, start, Learned(e), "aura")
 	end
+	local auraN = 0
 	local function OnAura(unit, info)
-		if type(info) ~= "table" or issecret(info) then return end
+		-- 조사: 버프 이벤트가 어떤 모양으로 오는지 (처음 몇 번만 자세히)
+		auraN = auraN + 1
+		if type(info) ~= "table" or issecret(info) then
+			Count(info == nil and "버프_정보없음" or "버프_정보감춤")
+			return
+		end
 		local added = info.addedAuras
-		if type(added) ~= "table" or issecret(added) then return end
+		if added == nil then
+			if not issecret(info.isFullUpdate) and info.isFullUpdate then Count("버프_전체갱신") end
+			return
+		end
+		if type(added) ~= "table" or issecret(added) then Count("버프_목록감춤") return end
 		for _, a in ipairs(added) do
-			if type(a) == "table" and not issecret(a) then pcall(AuraSeen, unit, a) end
+			if type(a) ~= "table" then
+			elseif issecret(a) then Count("버프_항목감춤")
+			else
+				Count("버프_항목")
+				if auraN <= 400 and not issecret(a.spellId) and a.spellId and BYID[AURA_ALIAS[a.spellId] or a.spellId] then
+					Note("%s 버프 번호 공개 %s · 건사람 %s · 시간 %s", unit, tostring(a.spellId),
+						issecret(a.sourceUnit) and "감춤" or tostring(a.sourceUnit), issecret(a.duration) and "감춤" or tostring(a.duration))
+				end
+				pcall(AuraSeen, unit, a)
+			end
 		end
 	end
 	-- 전투가 끝나면 아직 남아 있는 생존기 버프를 한 번 훑는다 (전투 중 버프가 감춰졌을 때 시작 시각을 되살림)
@@ -1625,6 +1662,7 @@ do
 				if (c == 112 or c == 114) and a1:byte(2) == 97 and not a1:find("pet", 1, true) then OnAura(a1, a2) end
 			elseif event == "PLAYER_REGEN_ENABLED" or event == "ENCOUNTER_END" then
 				if event == "PLAYER_REGEN_ENABLED" then C_Timer.After(0.5, function() pcall(ScanGroupAuras) end) end
+				lockUntil = 0
 				if next(pending) then Retry() end
 			elseif event == "UNIT_SPELLCAST_INTERRUPTED" then
 				OnInterrupted(a1, a4)
@@ -1632,6 +1670,7 @@ do
 				if not issecret(a1) and a1 == PREFIX then OnComm(a2, a4) end
 			elseif not queued then
 				queued = true
+				if event == "PLAYER_ENTERING_WORLD" then lockUntil = 0; lastFail = nil end
 				C_Timer.After(1.5, function()
 					queued = false
 					Roster()
