@@ -139,6 +139,41 @@ function M:Index()
 	end
 end
 
+-- 이름 (한국어): 보스 = 게임 자료의 한국어 이름(ko) · 기술 = 게임 주문 이름(ko, 없으면 영어)
+--  게임 자료에 한국어가 없는 NPC(가시 의회 넷 등)는 게임에 물어 본 이름 → 못 받으면 영어
+local npcNames = {}
+local function NpcName(id)
+	if type(id) ~= "number" or id <= 0 then return end
+	local v = npcNames[id]
+	if v then return v end
+	local db = Ink.db
+	local loc = GetLocale and GetLocale() or "?"
+	if db then
+		db.npcNames = db.npcNames or {}
+		if db.npcNames.loc ~= loc then db.npcNames = { loc = loc } end
+		if db.npcNames[id] then npcNames[id] = db.npcNames[id] return db.npcNames[id] end
+	end
+	if C_TooltipInfo and C_TooltipInfo.GetHyperlink then
+		local ok, data = pcall(C_TooltipInfo.GetHyperlink, "unit:Creature-0-0-0-0-" .. id .. "-0000000000")
+		local line = ok and type(data) == "table" and type(data.lines) == "table" and data.lines[1]
+		local t = type(line) == "table" and type(line.leftText) == "string" and plain(line.leftText) or nil
+		if type(t) == "string" and t ~= "" and not issecret(t) and not t:find("Creature%-") and t ~= _G.UNKNOWNOBJECT and t ~= _G.UNKNOWN then
+			npcNames[id] = t
+			if db then db.npcNames[id] = t end
+			return t
+		end
+	end
+end
+function M.BossName(b)
+	if not b then return "" end
+	return b.ko or NpcName(b.npc) or b.en or ""
+end
+function M.MechName(m)
+	if m.npc then local n = NpcName(m.npc); if n then return n end end
+	return m.ko or m.name or ""
+end
+local BossName, MechName = M.BossName, M.MechName
+
 function M:RaidByKey(key)
 	for _, r in ipairs(ns.RaidBossData and ns.RaidBossData.raids or {}) do
 		if r.key == key then return r end
@@ -498,7 +533,7 @@ function M:LayoutWarn()
 		end
 	end
 	for _, s in ipairs(QUICK) do list[#list + 1] = { s, false } end
-	p.head:SetText(b and (b.en .. " 콜 · 클릭 보내기 · Shift+클릭 고치기") or "빠른 콜 · 클릭 보내기 · Shift+클릭 고치기")
+	p.head:SetText(b and (BossName(b) .. " 콜 · 클릭 보내기 · Shift+클릭 고치기") or "빠른 콜 · 클릭 보내기 · Shift+클릭 고치기")
 	p.box.hint:SetText(IsInRaid() and (IsLead() and "공격대 경보 · Enter 보내기 · Esc 닫기" or "부공대장이 아니라 공격대 채팅으로 보내요")
 		or (IsInGroup() and "파티 채팅으로 보내요" or "혼자일 때는 내 화면에만 보여요"))
 	local W = p:GetWidth() - 24
@@ -1246,7 +1281,7 @@ function M:PaintNav()
 		n.raid, n.boss = r.key, b.key
 		n:ClearAllPoints()
 		n:SetPoint("TOPLEFT", f, "TOPLEFT", 12, -y)
-		n.t:SetText(b.en)
+		n.t:SetText(BossName(b))
 		n.sel = b.key == sel.boss
 		n.hl:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], n.sel and 0.12 or 0)
 		local col = n.sel and C.accent or C.text
@@ -1268,8 +1303,9 @@ function M:PaintMain()
 	if b.wing then eb = eb .. " · " .. b.wing end
 	if b.order then eb = eb .. " · " .. b.order .. "번째" end
 	f.eyebrow:SetText(eb)
-	f.title:SetText(b.en)
+	f.title:SetText(BossName(b))
 	local meta = {}
+	if b.enc and b.enc ~= BossName(b) then meta[#meta + 1] = "전투 이름 " .. b.enc end
 	if b.tanks then meta[#meta + 1] = "탱 " .. b.tanks end
 	if b.healers then meta[#meta + 1] = "힐 " .. b.healers end
 	local TIER = { head = "머리", shoulders = "어깨", chest = "가슴", hands = "손", legs = "다리", feet = "발" }
@@ -1323,7 +1359,7 @@ function M:PaintMain()
 			c.bg:SetVertexColor(tg[2][1], tg[2][2], tg[2][3], 0.16)
 			c:ClearAllPoints()
 			c:SetPoint("TOPLEFT", mc, "TOPLEFT", 12, -(y + 1))
-			local name = m.name
+			local name = MechName(m)
 			if m.target then name = name .. "  |cff8E939B" .. m.target .. "|r" end
 			local _, h1 = Para(name, 58, W - 46, C.text, F.semi, 13)
 			y = y + h1 + 3
@@ -1443,7 +1479,7 @@ function M:Assign(b)
 	end
 	-- 글자로 찾는 것: 공포 · 저항 · 마법흡수
 	local text = {}
-	for _, m in ipairs(b.mech or {}) do text[#text + 1] = m.name .. " " .. m.what end
+	for _, m in ipairs(b.mech or {}) do text[#text + 1] = MechName(m) .. " " .. m.what end
 	for _, s in ipairs(b.calls or {}) do text[#text + 1] = s end
 	local all = table.concat(text, " ")
 	if all:find("공포") then
@@ -1563,7 +1599,7 @@ function M:Announce()
 	local rows = self.lastRows
 	if not (b and rows and #rows > 0) then return end
 	local chan = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
-	local lines = { "[FOA] " .. b.en .. " 배정" }
+	local lines = { "[FOA] " .. BossName(b) .. " 배정" }
 	for _, r in ipairs(rows) do lines[#lines + 1] = r.what .. ": " .. r.plain end
 	for i, l in ipairs(lines) do
 		C_Timer.After((i - 1) * 0.3, function()
@@ -1889,7 +1925,7 @@ function M:PaintComp()
 		if g and g.ilvl then sum = sum + g.ilvl; n = n + 1 end
 	end
 	local b = self:CompBoss()
-	f.sub:SetText(#list > 0 and (#list .. "명" .. (b and (" · 다음 " .. b.en) or "")) or "파티나 공격대에 들어가면 채워져요")
+	f.sub:SetText(#list > 0 and (#list .. "명" .. (b and (" · 다음 " .. BossName(b)) or "")) or "파티나 공격대에 들어가면 채워져요")
 	local chips = string.format("|cff%s탱 %d|r   |cff%s힐 %d|r   |cff%s딜 %d|r", "A7C3FF", roleN.TANK, "8BE0B0", roleN.HEALER, "FFAAA2", roleN.DAMAGER)
 	local unknown = #list - roleN.TANK - roleN.HEALER - roleN.DAMAGER
 	if unknown > 0 then chips = chips .. string.format("   |cff8E939B역할 없음 %d|r", unknown) end
@@ -1966,7 +2002,7 @@ function M:PaintComp()
 	y = y + 8
 	self.compNeeds = {}
 	if b then
-		T(b.en .. "에 필요한 것", C.accent, F.bold, 13)
+		T(BossName(b) .. "에 필요한 것", C.accent, F.bold, 13)
 		local need = {}
 		if b.tanks then
 			local ok = roleN.TANK >= b.tanks
@@ -1999,7 +2035,7 @@ function M:AnnounceComp()
 	local lines = { string.format("[FOA] 구성 %d명 · 탱 %d · 힐 %d · 딜 %d", #list, roleN.TANK, roleN.HEALER, roleN.DAMAGER) }
 	if self.compMissing and #self.compMissing > 0 then lines[#lines + 1] = "빠진 버프: " .. table.concat(self.compMissing, " · ") end
 	local b = self:CompBoss()
-	if b and self.compNeeds and #self.compNeeds > 0 then lines[#lines + 1] = b.en .. " 준비 필요: " .. table.concat(self.compNeeds, " · ") end
+	if b and self.compNeeds and #self.compNeeds > 0 then lines[#lines + 1] = BossName(b) .. " 준비 필요: " .. table.concat(self.compNeeds, " · ") end
 	local chan = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
 	for i, l in ipairs(lines) do
 		C_Timer.After((i - 1) * 0.3, function()
