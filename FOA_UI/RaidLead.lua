@@ -1,5 +1,5 @@
 -- FOA UI · 공대장 도구 (0.67.0)
---  시안 E(맥락형) + D(공략 저널) + B(공대 구성, 0.68.0) + C(원형 퀵메뉴, 0.68.0)
+--  시안 E(맥락형) + D(공략 저널) + B(공대 구성, 0.68.0) + C(원형 퀵메뉴, 0.68.0) + 공대 쿨 (0.69.0)
 --   · 공대장 줄: 화면 위 가운데 얇은 줄 — 바닥 징표 8 (왼쪽 클릭 설치 · 오른쪽 클릭 지우기 · Shift+클릭 대상 머리 징표)
 --                · 모두 지우기 · 전투 준비 · 풀 카운트 · 경보 · 공략 저널. 공대장/부공대장(파티는 파티장)일 때만.
 --   · 경보 입력: 줄의 "경보"나 단축키 → 아래로 입력칸 + 빠른 콜. Enter = 공격대 경보 (권한이 없으면 공격대 채팅)
@@ -319,6 +319,14 @@ function M:BuildStrip()
 	cp:SetScript("OnEnter", function(self)
 		self.bg:SetVertexColor(1, 1, 1, 0.10)
 		Tip(self, "공대 구성", { "조 격자 · 버프 커버리지 · 다음 보스에 필요한 것 · 조 자동 배치", "/구성" })
+	end)
+	x = x + MB + 1
+	local cdb = Pill(s, MB, MB, nil, "Timer", C.soft, 0)
+	cdb:SetPoint("LEFT", s, "LEFT", x, 0)
+	cdb:SetScript("OnClick", function() M:ToggleCD() end)
+	cdb:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0.10)
+		Tip(self, "공대 쿨", { "공대원이 가진 공생기 · 차단 · 생존기와 남은 시간", "/쿨" })
 	end)
 	x = x + MB + 1
 	local jr = Pill(s, MB, MB, nil, "Journal", C.soft, 0)
@@ -2001,6 +2009,262 @@ function M:AnnounceComp()
 end
 
 -------------------------------------------------------------------------------
+-- 공대 쿨 (공대원이 가진 공생기 · 차단 · 생존기와 대기 시간)
+--  자료는 Group.lua 의 차단 · 생존기 쿨 추적 (ns.CDOverview):
+--   FOA 쓰는 사람 = 가진 기술 목록 + 쓴 순간 남은 시간을 알려 줘서 정확 (전투 중에도)
+--   나머지 = 직업 기본 기술 + 한 번이라도 본 기술 · 시전이 보일 때만 (포에버는 전투 중 남의 시전을 감출 수 있다)
+--  기술마다 한 줄: 아이콘 · 이름 · 가진 사람 칩 (✓ 준비 / 남은 시간)
+-------------------------------------------------------------------------------
+local CDW = 400
+local CD_TABS = { { "raid", "공생기" }, { "int", "차단" }, { "def", "생존기" } }
+
+local function FmtCD(s)
+	s = math.max(0, math.floor(s + 0.5))
+	if s >= 3600 then return string.format("%d시간", math.floor(s / 3600 + 0.5)) end
+	if s >= 60 then return string.format("%d:%02d", math.floor(s / 60), s % 60) end
+	return s .. "초"
+end
+
+local function NewCDRow(parent)
+	local r = CreateFrame("Frame", nil, parent)
+	r:SetSize(CDW - 28, 26)
+	r.icon = r:CreateTexture(nil, "ARTWORK")
+	r.icon:SetSize(22, 22)
+	r.icon:SetPoint("TOPLEFT", 0, -2)
+	r.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+	r.name = Ink:Text(r, F.semi, 12, C.text, "LEFT")
+	r.name:SetPoint("TOPLEFT", r.icon, "TOPRIGHT", 8, -1)
+	r.name:SetWidth(CDW - 80)
+	return r
+end
+
+local function NewCDChip(parent)
+	local c = CreateFrame("Frame", nil, parent)
+	c:SetHeight(20)
+	c:EnableMouse(true)
+	c.bg = Ink:Round(c, "BACKGROUND", true, false)
+	c.bg:SetAllPoints()
+	c.t = Ink:Text(c, F.semi, 11, C.text, "LEFT")
+	c.t:SetPoint("LEFT", 7, 0)
+	c:SetScript("OnEnter", function(self)
+		if not self.tip then return end
+		GameTooltip:SetOwner(self, "ANCHOR_TOP")
+		for i, l in ipairs(self.tip) do GameTooltip:AddLine(l, i == 1 and 1 or C.soft[1], i == 1 and 1 or C.soft[2], i == 1 and 1 or C.soft[3], true) end
+		GameTooltip:Show()
+	end)
+	c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return c
+end
+
+function M:BuildCD()
+	local f = CreateFrame("Frame", "FOALeadCD", UIParent)
+	f:SetSize(CDW, 200)
+	f:SetFrameStrata("MEDIUM")
+	f:EnableMouse(true)
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:Hide()
+	f.bg = Ink:Round(f, "BACKGROUND", false, false, -8)
+	f.bg:SetAllPoints()
+	f.bg:SetVertexColor(0.05, 0.055, 0.07, 0.92)
+	f.bd = Ink:Round(f, "BORDER", false, true, -8)
+	f.bd:SetAllPoints()
+	f.bd:SetVertexColor(1, 1, 1, 0.10)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local sc = self:GetEffectiveScale()
+		Ink.db.leadCDPos = { math.floor(self:GetLeft() * sc + 0.5), math.floor(self:GetTop() * sc + 0.5) }
+	end)
+	f.title = Ink:Text(f, F.bold, 15, C.text, "LEFT")
+	f.title:SetPoint("TOPLEFT", 14, -12)
+	f.title:SetText("공대 쿨")
+	f.sum = Ink:Text(f, F.sans, 11, C.muted, "LEFT")
+	f.sum:SetPoint("LEFT", f.title, "RIGHT", 8, -1)
+	f.close = CreateFrame("Button", nil, f)
+	f.close:SetSize(24, 24)
+	f.close:SetPoint("TOPRIGHT", -8, -8)
+	f.close.x = Ink:Text(f.close, F.semi, 15, C.muted, "CENTER")
+	f.close.x:SetPoint("CENTER", 0, 1)
+	f.close.x:SetText("×")
+	f.close:SetScript("OnClick", function() f:Hide() end)
+	f.tell = Pill(f, 52, 24, "알리기", nil, C.text, 0.06)
+	f.tell:SetPoint("RIGHT", f.close, "LEFT", -4, 0)
+	f.tell:SetScript("OnClick", function() M:AnnounceCD() end)
+	f.tell:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0.12)
+		Tip(self, "공대 채팅에 알리기", { "지금 탭의 준비된 기술과 대기 중인 기술" })
+	end)
+	f.tabs = {}
+	local x = 14
+	for i, t in ipairs(CD_TABS) do
+		local b = Pill(f, 58, 24, t[2], nil, C.text, 0)
+		b:SetPoint("TOPLEFT", x, -38)
+		b.key = t[1]
+		b:SetScript("OnClick", function(self) Ink.db.leadCDTab = self.key; M:PaintCD(true) end)
+		f.tabs[i] = b
+		x = x + 60
+	end
+	f.rows = Pool(f, NewCDRow)
+	f.chips = Pool(f, NewCDChip)
+	f.empty = Ink:Text(f, F.sans, 12, C.muted, "LEFT")
+	f.empty:SetWidth(CDW - 28)
+	f.empty:SetWordWrap(true)
+	f.foot = Ink:Text(f, F.sans, 10, C.muted, "LEFT")
+	f.foot:SetWidth(CDW - 28)
+	f.foot:SetWordWrap(true)
+	f.foot:SetText("FOA 쓰는 사람은 가진 기술 · 남은 시간이 정확해요. 나머지는 직업 기본 기술 + 본 기술이고, 전투 중에는 시전이 숨겨질 수 있어요.")
+	local t = 0
+	f:SetScript("OnUpdate", function(_, el)
+		t = t + el
+		if t < 0.5 then return end
+		t = 0
+		M:PaintCD()
+	end)
+	self.cdFrame = f
+end
+
+function M:ToggleCD()
+	if self.cdFrame and self.cdFrame:IsShown() then self.cdFrame:Hide(); return end
+	if not ns.CDOverview then print("|cffFFF468FOA|r 설정에서 \"차단 · 생존기 쿨\"을 켜 주세요"); return end
+	if not self.cdFrame then self:BuildCD() end
+	local f, p = self.cdFrame, Ink.db.leadCDPos
+	f:ClearAllPoints()
+	if p then
+		local sc = f:GetEffectiveScale()
+		f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", p[1] / sc, p[2] / sc)
+	else
+		f:SetPoint("TOPRIGHT", UIParent, "TOPRIGHT", -260, -220)
+	end
+	f:Show()
+	self:PaintCD(true)
+end
+
+-- 지금 탭의 기술별 목록: { e, who = { { name, class, st, src, told } } }
+function M:CDGroups(cat)
+	local members = ns.CDOverview and ns.CDOverview() or {}
+	local by, order = {}, {}
+	for _, m in ipairs(members) do
+		for _, it in ipairs(m.list) do
+			if it.e.cat == cat then
+				local g = by[it.e.name]
+				if not g then g = { e = it.e, who = {} }; by[it.e.name] = g; order[#order + 1] = g end
+				g.who[#g.who + 1] = { name = m.name, class = m.class, st = it.st, src = it.src, told = m.told }
+			end
+		end
+	end
+	table.sort(order, function(a, b)
+		if a.e.cls ~= b.e.cls then return a.e.cls < b.e.cls end
+		return a.e.ord < b.e.ord
+	end)
+	return order, #members
+end
+
+function M:PaintCD(force)
+	local f = self.cdFrame
+	if not (f and f:IsShown()) then return end
+	local cat = Ink.db.leadCDTab or "raid"
+	for _, b in ipairs(f.tabs) do
+		local on = b.key == cat
+		b.baseA = on and 0.12 or 0
+		b.bg:SetVertexColor(1, 1, 1, b.baseA)
+		local col = on and C.text or C.soft
+		b.label:SetTextColor(col[1], col[2], col[3])
+	end
+	local groups, nMembers = self:CDGroups(cat)
+	f.rows:Reset()
+	f.chips:Reset()
+	local now = GetTime()
+	local y = 72
+	local ready, wait = 0, 0
+	for _, g in ipairs(groups) do
+		local r = f.rows:Get()
+		r:ClearAllPoints()
+		r:SetPoint("TOPLEFT", f, "TOPLEFT", 14, -y)
+		r.icon:SetTexture(ns.CDSpellIcon and ns.CDSpellIcon(g.e.id) or 134400)
+		r.name:SetText(g.e.name or "?")
+		table.sort(g.who, function(a, b)
+			local ar, br = a.st and 1 or 0, b.st and 1 or 0
+			if ar ~= br then return ar < br end
+			return a.name < b.name
+		end)
+		local x, cy = 30, 20
+		local W = CDW - 28
+		for _, w in ipairs(g.who) do
+			local c = f.chips:Get()
+			local txt = Colored(w.name, w.class)
+			local tip = { (w.name:gsub("%-.*$", "")) .. " · " .. (g.e.name or "") }
+			if w.st then
+				local rem = w.st.start + w.st.dur - now
+				txt = txt .. "  |cffB4B8BF" .. FmtCD(rem) .. "|r"
+				c.bg:SetVertexColor(1, 1, 1, 0.05)
+				wait = wait + 1
+				local SRC = { guess = "적 시전이 끊긴 순간으로 추정", seen = "시전을 직접 확인", comm = "그 사람의 FOA 가 알려 줌", self = "내가 씀", demo = "예시" }
+				tip[#tip + 1] = "남은 시간 " .. FmtCD(rem) .. " · " .. (SRC[w.src] or "")
+			else
+				txt = txt .. "  |cff6FD39A✓|r"
+				c.bg:SetVertexColor(C.green[1], C.green[2], C.green[3], 0.12)
+				ready = ready + 1
+				tip[#tip + 1] = "준비됨"
+			end
+			tip[#tip + 1] = w.told and "가진 기술: FOA 가 알려 줌" or "가진 기술: 직업 기본 · 본 적 있음 (특성 기술은 써야 보여요)"
+			c.tip = tip
+			c.t:SetText(txt)
+			local cw = math.ceil(c.t:GetStringWidth()) + 14
+			c:SetWidth(cw)
+			if x + cw > W and x > 30 then x = 30; cy = cy + 23 end
+			c:ClearAllPoints()
+			c:SetPoint("TOPLEFT", r, "TOPLEFT", x, -cy)
+			x = x + cw + 5
+		end
+		r:SetHeight(cy + 22)
+		y = y + cy + 22 + 8
+	end
+	f.sum:SetText(#groups > 0 and string.format("준비 %d · 대기 %d", ready, wait) or "")
+	f.empty:ClearAllPoints()
+	f.empty:SetPoint("TOPLEFT", 14, -y)
+	if #groups == 0 then
+		f.empty:SetText(nMembers <= 1 and "파티나 공격대에 들어가면 공대원이 가진 기술이 보여요." or "이 종류의 기술을 가진 공대원이 없어요.")
+		f.empty:Show()
+		y = y + math.ceil(f.empty:GetStringHeight() or 14) + 10
+	else
+		f.empty:Hide()
+	end
+	f.foot:ClearAllPoints()
+	f.foot:SetPoint("TOPLEFT", 14, -(y + 2))
+	y = y + math.ceil(f.foot:GetStringHeight() or 24) + 16
+	f:SetHeight(y)
+end
+
+function M:AnnounceCD()
+	local cat = Ink.db.leadCDTab or "raid"
+	local groups = self:CDGroups(cat)
+	if #groups == 0 then return end
+	local now = GetTime()
+	local rdy, wt = {}, {}
+	for _, g in ipairs(groups) do
+		local a, b = {}, {}
+		for _, w in ipairs(g.who) do
+			local n = (w.name:gsub("%-.*$", ""))
+			if w.st then b[#b + 1] = n .. " " .. FmtCD(w.st.start + w.st.dur - now) else a[#a + 1] = n end
+		end
+		if #a > 0 then rdy[#rdy + 1] = g.e.name .. "(" .. table.concat(a, ", ") .. ")" end
+		if #b > 0 then wt[#wt + 1] = g.e.name .. "(" .. table.concat(b, ", ") .. ")" end
+	end
+	local label = ({ raid = "공생기", int = "차단", def = "생존기" })[cat]
+	local lines = {}
+	if #rdy > 0 then lines[#lines + 1] = "[FOA] 준비된 " .. label .. ": " .. table.concat(rdy, " · ") end
+	if #wt > 0 then lines[#lines + 1] = "[FOA] 대기 중 " .. label .. ": " .. table.concat(wt, " · ") end
+	local chan = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
+	for i, l in ipairs(lines) do
+		C_Timer.After((i - 1) * 0.3, function()
+			if chan then Chat(l, chan) else print("|cffFFF468FOA|r " .. l) end
+		end)
+	end
+end
+
+-------------------------------------------------------------------------------
 -- 원형 퀵메뉴 (시안 C)
 --  단축키(키 설정 › FOA UI › 공대장: 원형 메뉴) → 커서 자리에 원이 열리고, 누르면 실행 · 원이 닫힌다
 --   바깥 8: 바닥 징표 (왼쪽 설치 · 오른쪽 지우기) · 안쪽 6: 빠른 콜 · 가운데: 전투 준비
@@ -2151,6 +2415,7 @@ end
 _G["BINDING_NAME_CLICK FOALeadWarnKey:LeftButton"] = "공대장: 경보 입력"
 _G["BINDING_NAME_CLICK FOALeadJournalKey:LeftButton"] = "공대장: 공략 저널"
 _G["BINDING_NAME_CLICK FOALeadCompKey:LeftButton"] = "공대장: 공대 구성"
+_G["BINDING_NAME_CLICK FOALeadCDKey:LeftButton"] = "공대장: 공대 쿨"
 _G["BINDING_NAME_CLICK FOALeadRingKey:LeftButton"] = "공대장: 원형 메뉴 (커서 자리에 열기)"
 _G["BINDING_NAME_CLICK FOALeadReadyKey:LeftButton"] = "공대장: 전투 준비 확인"
 _G["BINDING_NAME_CLICK FOALeadPullKey:LeftButton"] = "공대장: 풀 카운트 10초"
@@ -2169,6 +2434,10 @@ function M:Init()
 	SLASH_FOALEAD1 = "/공략"
 	SLASH_FOALEAD2 = "/foaj"
 	SlashCmdList.FOALEAD = function() M:ToggleJournal() end
+	SLASH_FOALEADCD1 = "/쿨"
+	SLASH_FOALEADCD2 = "/공대쿨"
+	SlashCmdList.FOALEADCD = function() M:ToggleCD() end
+	KeyButton("FOALeadCDKey", function() M:ToggleCD() end)
 	SLASH_FOALEADCOMP1 = "/구성"
 	SlashCmdList.FOALEADCOMP = function() M:ToggleComp() end
 	KeyButton("FOALeadCompKey", function() M:ToggleComp() end)

@@ -961,6 +961,7 @@ do
 	local issecret = issecretvalue or function() return false end
 	local BYID, BYNAME, BYCLS = {}, {}, {}
 	local state, known, ver = {}, {}, {}
+	local told = {} -- [key] = true: 그 사람의 FOA 가 "가진 기술" 목록을 알려 줌 (직업 기본 추측 대신 이것만)
 	local unitKey, clsOf, unitOf, nameKey, petOwner, lastSecret = {}, {}, {}, {}, {}, {}
 	local myKey, built = nil, false
 
@@ -1178,6 +1179,19 @@ do
 		if not built then Build() end
 		local kind, a, b, c = strsplit(":", text)
 		if kind == "q" then M:CDSync() return end
+		if kind == "k" then
+			local k = {}
+			for id in (a or ""):gmatch("%d+") do
+				if BYID[tonumber(id)] then k[tonumber(id)] = true end
+			end
+			local any = next(k) ~= nil
+			for id in pairs(known[key] or {}) do k[id] = true end
+			known[key] = k
+			if any then told[key] = true end -- 빈 목록이면 직업 기본 추측을 그대로 둔다
+			ver[key] = (ver[key] or 0) + 1
+			RefreshAll()
+			return
+		end
 		local e = BYID[tonumber(a) or 0]
 		if kind == "s" and e then
 			local rem, dur = tonumber(b), tonumber(c)
@@ -1371,12 +1385,33 @@ do
 
 	-- 전투 밖에서 내 대기시간을 파티에 알려 준다 (새로 들어온 사람 · q 요청)
 	local lastSync = 0
+	-- 내가 가진 기술 (특성 · 종족 기술 포함) — 이름으로 찾는다 (순위마다 주문 번호가 달라서)
+	local function MyKnown()
+		local _, cls = UnitClass("player")
+		local ids = {}
+		for _, e in ipairs(BYCLS[cls] or {}) do
+			local has = false
+			if IsPlayerSpell then local ok, v = pcall(IsPlayerSpell, e.id); has = ok and v == true end
+			if not has and e.name and C_Spell and C_Spell.GetSpellInfo then
+				local ok, info = pcall(C_Spell.GetSpellInfo, e.name)
+				has = ok and type(info) == "table" and info.spellID ~= nil
+			end
+			if has then ids[#ids + 1] = e.id end
+		end
+		return ids
+	end
 	function M:CDSync()
-		if InCombatLockdown() or not (myKey and state[myKey]) then return end
+		if InCombatLockdown() or not myKey then return end
 		local now = GetTime()
 		if now - lastSync < 5 then return end
 		lastSync = now
 		if not built then Build() end
+		local ids = MyKnown()
+		known[myKey] = known[myKey] or {}
+		for _, id in ipairs(ids) do known[myKey][id] = true end
+		if #ids > 0 then told[myKey] = true end
+		Send("k:" .. table.concat(ids, ","))
+		if not state[myKey] then return end
 		for id in pairs(state[myKey]) do
 			local e = BYID[id]
 			if e and Active(myKey, e, now) then SendState(e) end
@@ -1410,12 +1445,47 @@ do
 		for i, f in ipairs(pv.raid.cells or {}) do Demo(f, "demo:r" .. i, RAID_DEMO[i]) end
 	end
 
+	-- 공대장 도구(RaidLead)의 "공대 쿨" 창: 공대원마다 가진 기술 · 대기 시간
+	--  가진 기술 = FOA 가 알려 준 목록(정확) · 아니면 직업 기본 기술 + 한 번이라도 본 기술
+	ns.CDOverview = function()
+		if not built then Build() end
+		Roster()
+		local out, now = {}, GetTime()
+		local units = {}
+		if IsInRaid() then
+			for i = 1, GetNumGroupMembers() do units[#units + 1] = "raid" .. i end
+		else
+			units[1] = "player"
+			for i = 1, 4 do units[#units + 1] = "party" .. i end
+		end
+		for _, u in ipairs(units) do
+			local key = UnitExists(u) and Key(u)
+			if key then
+				local cls = clsOf[key]
+				local okN, n = pcall(UnitName, u)
+				n = okN and not issecret(n) and n or nil
+				if cls and n then
+					local k = known[key]
+					local list = {}
+					for _, e in ipairs(BYCLS[cls] or {}) do
+						local st = Active(key, e, now)
+						local has = (k and k[e.id]) or (not told[key] and e.base)
+						if st or has then list[#list + 1] = { e = e, st = st, src = st and st.src or nil } end
+					end
+					out[#out + 1] = { key = key, unit = u, name = n, class = cls, told = told[key] or key == myKey, list = list }
+				end
+			end
+		end
+		return out, CAT_LABEL, CAT_COL, SRC_LABEL
+	end
+	ns.CDSpellIcon = SpellIcon
+
 	function M:CDInit()
 		Build()
 		myKey = PlainGUID("player")
 		if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
 		local ev = CreateFrame("Frame")
-		for _, n in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD" }) do
+		for _, n in ipairs({ "UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_INTERRUPTED", "CHAT_MSG_ADDON", "GROUP_ROSTER_UPDATE", "PLAYER_ENTERING_WORLD", "SPELLS_CHANGED" }) do
 			pcall(ev.RegisterEvent, ev, n)
 		end
 		local queued, lastAsk, lastN = false, 0, 0
