@@ -1718,20 +1718,26 @@ function M:SetNote(link)
 	local class, cur = self:Spec()
 	local D3 = Ink.modules.Dungeon
 	local skey = class and cur and (class .. ":" .. cur)
-	local spec = skey and ((D3 and D3.FacGuide and D3.FacGuide("specs", skey)) or ns.BIS_FOREVER.specs[skey])
-	if not (spec and spec.g) then return end
-	local slots = {}
-	for inv, bid in pairs(spec.g) do
-		local s2 = select(16, C_Item.GetItemInfo(bid))
-		if s2 == nil and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, bid) end
-		if s2 == setID then slots[#slots + 1] = inv end
+	-- 레이드 공략(티어 1 세트) 먼저, 없으면 레이드 전 공략(T0.5 세트 등)
+	local slots, raid = {}, false
+	for _, kind in ipairs({ "raid", "specs" }) do
+		local spec = skey and ((D3 and D3.FacGuide and D3.FacGuide(kind, skey)) or (ns.BIS_FOREVER[kind] or {})[skey])
+		if spec and spec.g then
+			wipe(slots)
+			for inv, bid in pairs(spec.g) do
+				local s2 = select(16, C_Item.GetItemInfo(bid))
+				if s2 == nil and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, bid) end
+				if s2 == setID then slots[#slots + 1] = inv end
+			end
+			if #slots >= 2 then raid = kind == "raid"; break end
+		end
 	end
 	if #slots < 2 then return end
 	table.sort(slots)
 	local names = {}
 	for _, inv in ipairs(slots) do names[#names + 1] = SET_SLOT[inv] or tostring(inv) end
-	return string.format("|cffE3C07A세트|r |cffDCE0E6BIS는 이 세트 %d부위(%s)를 같이 낀 기준|r |cff8E939B· 점수엔 세트 효과가 빠져 있어서 하나만 보면 낮게 나와요|r",
-		#slots, table.concat(names, "·"))
+	return string.format("|cffE3C07A세트|r |cffDCE0E6%sBIS는 이 세트 %d부위(%s)를 같이 낀 기준|r |cff8E939B· 점수엔 세트 효과가 빠져 있어서 하나만 보면 낮게 나와요|r",
+		raid and "레이드 " or "", #slots, table.concat(names, "·"))
 end
 
 function M:OnTooltip(tt)

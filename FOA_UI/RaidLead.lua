@@ -79,7 +79,7 @@ end
 local function Tip(self, title, lines)
 	GameTooltip:SetOwner(self, "ANCHOR_BOTTOM", 0, -6)
 	GameTooltip:AddLine(title, 1, 1, 1)
-	for _, l in ipairs(lines or {}) do GameTooltip:AddLine(l, C.soft[1], C.soft[2], C.soft[3], true) end
+	for _, l in ipairs(lines or {}) do Ink.TipLine(GameTooltip, l, C.soft[1], C.soft[2], C.soft[3]) end
 	GameTooltip:Show()
 end
 
@@ -241,7 +241,7 @@ local function MarkerButton(parent, i)
 		local k = KeyOf("CLICK FOALeadMark" .. i .. ":LeftButton")
 		Tip(self, "바닥 징표 · " .. w.name, {
 			"왼쪽 클릭: 설치 (바닥을 찍기)", "오른쪽 클릭: 지우기", "Shift+클릭: 대상 머리 징표",
-			k and ("단축키 " .. k) or "단축키: 키 설정 › FOA UI" })
+			k and ("단축키 " .. k) or "단축키: 키 설정 > FOA UI" })
 	end)
 	b:SetScript("OnLeave", function(self) self.hl:SetVertexColor(1, 1, 1, 0); GameTooltip:Hide() end)
 	return b
@@ -310,7 +310,7 @@ function M:BuildStrip()
 	warn:SetScript("OnEnter", function(self)
 		self.bg:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.22)
 		local k = KeyOf("CLICK FOALeadWarnKey:LeftButton")
-		Tip(self, "공격대 경보", { "입력칸 + 빠른 콜 · Enter 로 보내기", k and ("단축키 " .. k) or "단축키: 키 설정 › FOA UI" })
+		Tip(self, "공격대 경보", { "입력칸 + 빠른 콜 · Enter 로 보내기", k and ("단축키 " .. k) or "단축키: 키 설정 > FOA UI" })
 	end)
 	x = x + 70 + 3
 	local cp = Pill(s, MB, MB, nil, "Group", C.soft, 0)
@@ -1254,7 +1254,7 @@ function M:PaintNav()
 		n.dot:SetVertexColor(col[1], col[2], col[3], n.sel and 1 or 0.35)
 		y = y + 25
 	end
-	f.foot:SetText(r and r.layout or "")
+	f.foot:SetText(r and r.layout and r.layout:gsub(" → ", "\n→ ") or "")
 end
 
 function M:PaintMain()
@@ -1417,8 +1417,8 @@ function M:Assign(b)
 			what = what .. " · " .. sw.debuff .. ((sw.at == 1 and " 걸릴 때마다") or (sw.at and (" " .. sw.at .. "중첩")) or "")
 		end
 		if #tanks >= 2 then
-			rows[#rows + 1] = { what = what, who = Colored(tanks[1].name, tanks[1].class) .. " ⇄ " .. Colored(tanks[2].name, tanks[2].class),
-				plain = (tanks[1].name:gsub("%-.*$", "")) .. " ⇄ " .. (tanks[2].name:gsub("%-.*$", "")) }
+			rows[#rows + 1] = { what = what, who = Colored(tanks[1].name, tanks[1].class) .. " ↔ " .. Colored(tanks[2].name, tanks[2].class),
+				plain = (tanks[1].name:gsub("%-.*$", "")) .. " ↔ " .. (tanks[2].name:gsub("%-.*$", "")) }
 		else
 			Add(what, tanks, 2, "탱커 역할을 정해 주세요")
 		end
@@ -1959,7 +1959,7 @@ function M:PaintComp()
 		if ok then have = have + 1 else self.compMissing[#self.compMissing + 1] = c[1] end
 		local label = c[1]
 		if c[3] and ok then label = label .. " " .. (classN.PALADIN or 0) .. "개" end
-		lines[#lines + 1] = (ok and "|cff6FD39A✓|r " or "|cffFF8C7E✕|r ") .. (ok and label or ("|cffFFB8AE" .. label .. "|r"))
+		lines[#lines + 1] = Ink.Mark(ok and "yes" or "no", 12) .. " " .. (ok and label or ("|cffFFB8AE" .. label .. "|r"))
 	end
 	T(string.format("버프 커버리지 · %d/%d", have, total), C.text, F.bold, 13)
 	T(table.concat(lines, "\n"), C.soft, F.sans, 12)
@@ -1970,25 +1970,25 @@ function M:PaintComp()
 		local need = {}
 		if b.tanks then
 			local ok = roleN.TANK >= b.tanks
-			need[#need + 1] = (ok and "|cff6FD39A✓|r " or "|cffE3C07A!|r ") .. "탱커 " .. b.tanks .. "명 · 지금 " .. roleN.TANK
+			need[#need + 1] = (ok and (Ink.Mark("yes", 12) .. " ") or "|cffE3C07A!|r  ") .. "탱커 " .. b.tanks .. "명 · 지금 " .. roleN.TANK
 			if not ok then self.compNeeds[#self.compNeeds + 1] = "탱커 " .. b.tanks .. "명 (지금 " .. roleN.TANK .. ")" end
 		end
 		if b.healers then
 			local ok = roleN.HEALER >= b.healers
-			need[#need + 1] = (ok and "|cff6FD39A✓|r " or "|cffE3C07A!|r ") .. "힐러 " .. b.healers .. "명 · 지금 " .. roleN.HEALER
+			need[#need + 1] = (ok and (Ink.Mark("yes", 12) .. " ") or "|cffE3C07A!|r  ") .. "힐러 " .. b.healers .. "명 · 지금 " .. roleN.HEALER
 			if not ok then self.compNeeds[#self.compNeeds + 1] = "힐러 " .. b.healers .. "명 (지금 " .. roleN.HEALER .. ")" end
 		end
 		for _, r in ipairs(self:Assign(b)) do
 			if r.miss then
-				need[#need + 1] = "|cffFF8C7E✕|r " .. r.what
+				need[#need + 1] = Ink.Mark("no", 12) .. " " .. r.what
 				self.compNeeds[#self.compNeeds + 1] = r.what
 			end
 		end
-		if #need == 0 then need[1] = "|cff6FD39A✓|r 맡길 역할이 다 있어요" end
+		if #need == 0 then need[1] = Ink.Mark("yes", 12) .. " 맡길 역할이 다 있어요" end
 		T(table.concat(need, "\n"), C.soft, F.sans, 12)
 		y = y + 8
 	end
-	T("포에버는 외침 · 공격용 토템 · 저항 오라가 공대 전체에 닿아요. 조를 가르는 기준은 조 한정 버프: 헌신의 오라 · 진동 · 마법흡수 토템은 탱커 조, 마나샘은 힐러 조, 피의 서약은 흑마 조.", C.muted, F.sans, 11)
+	T("포에버는 외침 · 공격용 토템 · 저항 오라가 공대 전체에 닿아요.\n조를 가르는 건 같은 조에만 걸리는 버프예요.\n· 헌신의 오라 · 진동 · 마법흡수 토템 → 탱커 조\n· 마나샘 토템 → 힐러 조\n· 피의 서약 → 흑마법사 조", C.muted, F.sans, 11)
 end
 
 function M:AnnounceComp()
@@ -2049,7 +2049,9 @@ local function NewCDChip(parent)
 	c:SetScript("OnEnter", function(self)
 		if not self.tip then return end
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
-		for i, l in ipairs(self.tip) do GameTooltip:AddLine(l, i == 1 and 1 or C.soft[1], i == 1 and 1 or C.soft[2], i == 1 and 1 or C.soft[3], true) end
+		for i, l in ipairs(self.tip) do
+			if i == 1 then GameTooltip:AddLine(l, 1, 1, 1) else Ink.TipLine(GameTooltip, l, C.soft[1], C.soft[2], C.soft[3]) end
+		end
 		GameTooltip:Show()
 	end)
 	c:SetScript("OnLeave", function() GameTooltip:Hide() end)
@@ -2114,7 +2116,7 @@ function M:BuildCD()
 	f.foot = Ink:Text(f, F.sans, 10, C.muted, "LEFT")
 	f.foot:SetWidth(CDW - 28)
 	f.foot:SetWordWrap(true)
-	f.foot:SetText("FOA 쓰는 사람은 가진 기술 · 남은 시간이 정확해요. 나머지는 직업 기본 기술 + 본 기술이고, 전투 중에는 시전이 숨겨질 수 있어요.")
+	f.foot:SetText("FOA 쓰는 사람: 가진 기술 · 남은 시간이 정확해요\n나머지: 직업 기본 기술 + 쓰는 걸 본 기술\n전투 중에는 남의 시전이 숨겨질 수 있어요")
 	local t = 0
 	f:SetScript("OnUpdate", function(_, el)
 		t = t + el
@@ -2203,7 +2205,7 @@ function M:PaintCD(force)
 				local SRC = { guess = "적 시전이 끊긴 순간으로 추정", seen = "시전을 직접 확인", comm = "그 사람의 FOA 가 알려 줌", self = "내가 씀", demo = "예시" }
 				tip[#tip + 1] = "남은 시간 " .. FmtCD(rem) .. " · " .. (SRC[w.src] or "")
 			else
-				txt = txt .. "  |cff6FD39A✓|r"
+				txt = txt .. "  |cff6FD39A준비|r"
 				c.bg:SetVertexColor(C.green[1], C.green[2], C.green[3], 0.12)
 				ready = ready + 1
 				tip[#tip + 1] = "준비됨"

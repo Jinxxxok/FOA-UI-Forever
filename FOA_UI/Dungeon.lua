@@ -154,20 +154,20 @@ local function ViewKey()
 end
 M.ViewKey = ViewKey   -- 0.5티 가이드(T05Guide.lua): 보상 묶음을 이 특성 BIS 로 고른다
 
--- BIS 판 보기: 육성(지금 레벨 최고템) · PvE(공략 BIS) · PvP(명예 · 계급 장비 + PvP 점수)
---  고른 적이 없으면 만렙 전 = 육성, 만렙 = PvE · 만렙이면 육성 칸 자체가 없다 (예전에 육성을 골라 뒀어도 PvE)
+-- BIS 판 보기: 육성(지금 레벨 최고템) · 던전(레이드 전 공략 BIS · 값 "pve") · 레이드(공격대 공략 BIS) · PvP(명예 · 계급 장비 + PvP 점수)
+--  고른 적이 없으면 만렙 전 = 육성, 만렙 = 던전 · 만렙이면 육성 칸 자체가 없다 (예전에 육성을 골라 뒀어도 던전)
 local function MaxLevel() return (UnitLevel("player") or 60) >= 60 end
 local function BisView()
 	local v = Ink.cdb and Ink.cdb.bisView
 	if v == "lvl" and MaxLevel() then v = nil end
-	if v == "lvl" or v == "pve" or v == "pvp" then return v end
+	if v == "lvl" or v == "pve" or v == "pvp" or v == "raid" then return v end
 	return MaxLevel() and "pve" or "lvl"
 end
 M.BisView = BisView
 
 -- 점수 기준: BIS 보기마다 그 기준 가중치 ("특성#lvl" 육성 · "#pve" 레이드 · "#pvp")
---  (PvE 보기는 만렙 전에 열어도 레이드 기준, 육성 보기는 레벨업 기준)
-local VIEW_PROF = { lvl = "lvl", pve = "pve", pvp = "pvp" }
+--  (던전 · 레이드 보기는 만렙 전에 열어도 레이드 기준, 육성 보기는 레벨업 기준)
+local VIEW_PROF = { lvl = "lvl", pve = "pve", pvp = "pvp", raid = "pve" }
 local function ScoreSpec()
 	local k = ViewKey()
 	local prof = M.viewNow and VIEW_PROF[M.viewNow]
@@ -801,6 +801,10 @@ function M.FacGuide(kind, skey)
 		if id then alt[#alt + 1] = { a[1], id } end
 	end
 	for id, t in pairs(d.src or {}) do local m = Mine(id); if m then src[m] = t end end
+	-- 레이드 목록의 대체에는 레이드 전 아이템도 섞여 있다 → 레이드 전 목록의 획득처 글을 빈자리에
+	if kind == "raid" and B.specs and B.specs[skey or ""] then
+		for id, t in pairs(B.specs[skey].src or {}) do local m = Mine(id); if m and not src[m] then src[m] = t end end
+	end
 	local v = { from = d.from, stats = d.stats, psrc = d.psrc, esrc = d.esrc, csrc = d.csrc, g = g, alt = alt, src = src, en = d.en, co = d.co }
 	M.facGuideCache[ck] = v
 	return v
@@ -842,8 +846,12 @@ function M:BuildRanksForever()
 	self.viewNow = view
 	wipe(self.ranks)
 	wipe(self.rankCount)
-	local spec = M.FacGuide("specs", skey)
-	-- 출처 이름은 전문화마다 (wowf.io BiS · 예전 MythicSim 시뮬 · wowforever.be · Method 공략)
+	-- 레이드 보기: 공격대 공략 BIS (ForeverBISRaid.lua) · 없는 전문화는 레이드 전 목록으로 (raidFallback)
+	local spec = view == "raid" and M.FacGuide("raid", skey) or nil
+	self.raidView = view == "raid" and spec ~= nil or nil
+	self.raidFallback = view == "raid" and spec == nil or nil
+	spec = spec or M.FacGuide("specs", skey)
+	-- 출처 이름은 전문화마다 (wowf.io BiS · Wowhead · MythicSim 시뮬 · wowforever.be · Method 공략)
 	self.spec = spec and { src = (spec.from and spec.from ~= "" and spec.from) or ns.BIS_FOREVER.src, g = spec.g, fo = spec } or nil
 	self.guideBis = (spec and next(spec.g) ~= nil) and true or false   -- 공략이 장비 표를 낸 전문화인지
 	self.isExample = false
@@ -867,7 +875,7 @@ function M:BuildRanksForever()
 	end
 	-- 육성 · PvP: 공략 목록 없이 FOA 점수 순 (아래 BuildLevelRanks) · PvP 는 명예 · 계급 장비를 더하고 PvP 가중치로
 	--  PvP 공략(Skill Capped)이 있는 전문화는 PvE 처럼: 공략 기본 세트 = BIS · 공략의 다른 세트 = 대체 · 빈 자리는 FOA PvP 점수
-	self.levelMode = view ~= "pve"
+	self.levelMode = view ~= "pve" and view ~= "raid"
 	local pg = view == "pvp" and M.PvPGuide(skey) or nil
 	self.pvpGuide = pg and true or nil
 	if pg then
@@ -1093,8 +1101,12 @@ function M:SourceLabel()
 	if FOREVER then
 		if self.guideBis then
 			local fo = self.spec.fo
-			if fo and fo.alt and #fo.alt > 0 then return "BIS · 대체: " .. self.spec.src .. " (레이드 전) + FOA 점수" end
-			return "BIS: " .. self.spec.src .. " (레이드 전) · 대체: FOA 점수 순"
+			if self.raidView then
+				return "BIS · 대체: " .. self.spec.src .. " + FOA 점수"
+			end
+			local pre = self.raidFallback and " (레이드 공략이 아직 없어 레이드 전 목록)" or " (레이드 전)"
+			if fo and fo.alt and #fo.alt > 0 then return "BIS · 대체: " .. self.spec.src .. pre .. " + FOA 점수" end
+			return "BIS: " .. self.spec.src .. pre .. " · 대체: FOA 점수 순"
 		end
 		return "BIS · 대체: FOA 점수 순 (공략 BIS 표가 아직 없는 전문화)"
 	end
@@ -6286,18 +6298,20 @@ function M:BuildBisPanel()
 	p.hint:SetWidth(BP_W - 204)
 	p.hint:SetWordWrap(true)
 	p.hint:SetText("마우스를 올리면 툴팁 + 획득처\n대체템은 BIS 장비의 능력치 비중으로 FOA가 고른 거예요")
-	-- 보기 전환 (위 오른쪽): 장비 — 육성 · PvE · PvP │ 준비물
+	-- 보기 전환 (위 오른쪽): 장비 — 육성 · 던전 · 레이드 · PvP │ 0.5티 · 준비물
 	p.modes = {}
 	-- 본섭은 보기 전환이 없다 (장비 · 준비물만)
 	-- 포에버: 0.5티 (던전 세트 2 연계 퀘스트 가이드 · T05Guide.lua) 는 준비물 앞
-	local TABS_BIS = FOREVER and { { "gear", "육성", "lvl" }, { "gear", "PvE", "pve" }, { "gear", "PvP", "pvp" }, { "t05", "0.5티" }, { "prep", "준비물" } }
+	--  던전 = 레이드 전 공략 BIS (예전 "PvE") · 레이드 = 공격대 공략 BIS
+	local TABS_BIS = FOREVER and { { "gear", "육성", "lvl" }, { "gear", "던전", "pve" }, { "gear", "레이드", "raid" }, { "gear", "PvP", "pvp" }, { "t05", "0.5티" }, { "prep", "준비물" } }
 		or { { "gear", "장비" }, { "prep", "준비물" } }
 	local firstOther
 	for i, m in ipairs(TABS_BIS) do
 		if m[1] ~= "gear" and not firstOther then firstOther = i end
 		local b = CreateFrame("Button", nil, p)
-		b:SetSize(52, 24)
-		b:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16 - (#TABS_BIS - i) * 54 - ((FOREVER and m[1] == "gear") and 9 or 0), -48)
+		-- 칸이 6개라 조금 좁게 (왼쪽 큰 숫자 · "칸 BIS 착용" 과 겹치지 않게)
+		b:SetSize(FOREVER and 46 or 52, 24)
+		b:SetPoint("TOPRIGHT", p, "TOPRIGHT", -16 - (#TABS_BIS - i) * (FOREVER and 48 or 54) - ((FOREVER and m[1] == "gear") and 9 or 0), -48)
 		b.label = Ink:Text(b, F.semi, 12, C.muted, "CENTER")
 		b.label:SetPoint("CENTER", 0, 1)
 		b.label:SetText(m[2])
@@ -7126,6 +7140,7 @@ function M:PaintBis()
 		or pvpView and "마우스를 올리면 툴팁 · 획득처\nPvP 점수: 직업마다 PvP 공략의 능력치 순서로 FOA가 계산해요"
 		or (self.levelMode and "마우스를 올리면 툴팁 · 획득처\n제작템은 클릭하면 제조법 상인 위치를 지도에 찍어요"
 		or (self.guideBis == false and "마우스를 올리면 툴팁 · 획득처\n공략 BIS가 없는 전문화라 BIS · 대체 모두 FOA 점수로 골랐어요"
+		or self.raidView and "마우스를 올리면 툴팁 · 획득처\n티어 1 세트는 보스가 주는 징표로 바꿔 받아요"
 		or "마우스를 올리면 툴팁 · 획득처\n대체템은 BIS 장비의 능력치 비중으로 FOA가 고른 거예요")))
 	for _, list in pairs(bySlot) do table.sort(list, function(a, b) return a.rank < b.rank end) end
 	local wornBis = 0
@@ -7242,7 +7257,7 @@ function M:PaintBis()
 		if sb.inv == 18 and M.RELIC_OK[myCls] then
 			row.name:SetText("성물은 FOA 점수로 순위를 매기지 않아요")
 			row.name:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
-			row.src:SetText("주문마다 효과가 달라서 · PvE 보기의 공략 BIS를 참고하세요")
+			row.src:SetText("주문마다 효과가 달라서 · 던전 · 레이드 보기의 공략 BIS를 참고하세요")
 		elseif pvpView then
 			row.name:SetText(self.levelPending and "아이템 정보를 받아 오는 중…" or "이 부위는 PvP 후보가 없어요")
 			row.name:SetTextColor(C.muted[1], C.muted[2], C.muted[3])

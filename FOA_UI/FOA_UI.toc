@@ -3,7 +3,7 @@
 ## Notes: FOA (First of All) 통합 UI
 ## Author: hyeokjiny
 ## X-License: GPL-3.0-or-later
-## Version: 0.69.0
+## Version: 0.70.0
 ## SavedVariables: InkUIDB
 ## SavedVariablesPerCharacter: InkUICharDB
 ## IconTexture: Interface\AddOns\FOA_UI\Media\Textures\Logo
@@ -60,6 +60,7 @@ RaidLead.lua
 Plates.lua
 BISData.lua
 ForeverBIS.lua
+ForeverBISRaid.lua
 ForeverLoot.lua
 ForeverLootExtra.lua
 ForeverLootPatch.lua

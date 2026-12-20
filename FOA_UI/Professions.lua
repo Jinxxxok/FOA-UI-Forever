@@ -1749,7 +1749,7 @@ function M:PaintPicks(prof, skill, byName, spec, head, row)
 				if shown > 14 then tip[#tip + 1] = TipT("… " .. (#rows - 14) .. "개 더", TIP_MUTED) break end
 				local nm = PickItemName(it[2], it[1])
 				local r = it.b and "|cffFFD15F귀속|r" or (it.p and ProfitText(it.p) or (it.c and it.c > 0 and it.m == 0 and ("재료 " .. Gold(it.c)) or "|cff5E636B값 모름|r"))
-				tip[#tip + 1] = TipKV((it.k and "|cff6FD39A✓|r " or "") .. nm .. (it[4] and ("  |cff8A9099" .. it[4] .. "|r") or ""), r, TIP_SOFT, TIP_WHITE)
+				tip[#tip + 1] = TipKV((it.k and (Ink.Mark("yes", 12) .. " ") or "") .. nm .. (it[4] and ("  |cff8A9099" .. it[4] .. "|r") or ""), r, TIP_SOFT, TIP_WHITE)
 			end
 			local first = (st.best and st.best.it) or e.items[1]
 			ReagentLines(tip, first[3], "재료 (" .. (select(2, PickItemName(first[2], first[1])) or "한 부위") .. ")")

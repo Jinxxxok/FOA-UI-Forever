@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.69.0"
+Ink.version = "0.70.0"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -389,7 +389,10 @@ function Ink:WrapFor(fs, text)
 	if not font then return text end
 	wrapProbe:SetFont(font, size, flags or "")
 	local function width(s) wrapProbe:SetText(s); return wrapProbe:GetStringWidth() or 0 end
-	if width((text:gsub("\n", " "))) <= W then return text end
+	-- 재는 글자와 실제 화면 글자의 폭이 화면 배율에 따라 조금 달라서(픽셀 맞춤) 여유를 둔다
+	--  (예전엔 W - 1 이라 "기술이\n고," 처럼 마지막 글자가 다음 줄로 밀렸다)
+	local limit = W * 0.96 - 2
+	if width((text:gsub("\n", " "))) <= limit then return text end
 	local out = {}
 	for para in (text .. "\n"):gmatch("(.-)\n") do
 		local line
@@ -397,12 +400,21 @@ function Ink:WrapFor(fs, text)
 			if not line then line = word
 			else
 				local cand = line .. " " .. word
-				if width(cand) <= W - 1 then line = cand else out[#out + 1] = line; line = word end
+				if width(cand) <= limit then line = cand else out[#out + 1] = line; line = word end
 			end
 		end
 		out[#out + 1] = line or ""
 	end
 	return table.concat(out, "\n")
+end
+
+-- 글꼴에 없는 기호(✓ ✕) 대신 쓰는 글자 속 아이콘 (FOA 글꼴 · 게임 글꼴 모두 체크 표시가 없어 네모로 깨진다)
+--  kind: "yes" 초록 체크 · "no" 붉은 가위표 · size 글자 크기에 맞춰
+function Ink.Mark(kind, size)
+	size = size or 12
+	local name, col = "Check", "111:211:154"
+	if kind == "no" then name, col = "Cross", "255:140:126" end
+	return "|T" .. MEDIA .. "Icons\\" .. name .. ":" .. size .. ":" .. size .. ":0:0:64:64:0:64:0:64:" .. col .. "|t"
 end
 
 -- 툴팁 줄: 너무 길면 낱말 단위로 미리 나눠서 (한글 기준 약 n글자) 깔끔하게
