@@ -1,5 +1,5 @@
 -- FOA UI · 공대장 도구 (0.67.0)
---  시안 E(맥락형) + D(공략 저널)을 섞은 것. C(원형 퀵메뉴)는 다음 단계.
+--  시안 E(맥락형) + D(공략 저널) + B(공대 구성, 0.68.0) + C(원형 퀵메뉴, 0.68.0)
 --   · 공대장 줄: 화면 위 가운데 얇은 줄 — 바닥 징표 8 (왼쪽 클릭 설치 · 오른쪽 클릭 지우기 · Shift+클릭 대상 머리 징표)
 --                · 모두 지우기 · 전투 준비 · 풀 카운트 · 경보 · 공략 저널. 공대장/부공대장(파티는 파티장)일 때만.
 --   · 경보 입력: 줄의 "경보"나 단축키 → 아래로 입력칸 + 빠른 콜. Enter = 공격대 경보 (권한이 없으면 공격대 채팅)
@@ -313,6 +313,14 @@ function M:BuildStrip()
 		Tip(self, "공격대 경보", { "입력칸 + 빠른 콜 · Enter 로 보내기", k and ("단축키 " .. k) or "단축키: 키 설정 › FOA UI" })
 	end)
 	x = x + 70 + 3
+	local cp = Pill(s, MB, MB, nil, "Group", C.soft, 0)
+	cp:SetPoint("LEFT", s, "LEFT", x, 0)
+	cp:SetScript("OnClick", function() M:ToggleComp() end)
+	cp:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0.10)
+		Tip(self, "공대 구성", { "조 격자 · 버프 커버리지 · 다음 보스에 필요한 것 · 조 자동 배치", "/구성" })
+	end)
+	x = x + MB + 1
 	local jr = Pill(s, MB, MB, nil, "Journal", C.soft, 0)
 	jr:SetPoint("LEFT", s, "LEFT", x, 0)
 	jr:SetScript("OnClick", function() M:ToggleJournal() end)
@@ -351,6 +359,7 @@ function M:UpdateVis()
 	end
 	self.pendingVis = nil
 	s:SetShown(want and true or false)
+	self:RingCalls()
 	if not want and self.warnPanel then self.warnPanel:Hide() end
 end
 
@@ -1556,6 +1565,580 @@ function M:Announce()
 end
 
 -------------------------------------------------------------------------------
+-- 공대 구성 도우미 (시안 B)
+--  조 격자 (끌어서 옮기기 · 다른 사람 위에 놓으면 맞바꾸기 · 오른쪽 클릭 역할 바꾸기)
+--  조 머리에 그 조에만 걸리는 버프 (포에버는 외침 · 공격용 토템 · 저항 오라가 공대 전체에 닿고,
+--   헌신의 오라 · 마나샘 · 진동/마법흡수 토템 · 피의 서약은 같은 조에만)
+--  오른쪽: 버프 커버리지 · 다음 보스에 필요한 것 · 조 자동 배치 · 요약 알리기
+-------------------------------------------------------------------------------
+local CW, CH, CSIDE = 1072, 600, 320
+local GW, ROW_H = 170, 24
+
+local GROUP_BUFF = {
+	PALADIN = "오라", SHAMAN = "조 토템", WARLOCK = "피의 서약",
+}
+local COVER = {
+	{ "전투의 외침 · 방어구 가르기", { WARRIOR = 1 } },
+	{ "인내의 기원", { PRIEST = 1 } },
+	{ "야생의 선물 · 환생", { DRUID = 1 } },
+	{ "신비한 총명함", { MAGE = 1 } },
+	{ "축복", { PALADIN = 1 }, true },
+	{ "질풍 · 대지 토템", { SHAMAN = 1 } },
+	{ "공기 토템 두 개 (주술사 2)", { SHAMAN = 2 } },
+	{ "원소 · 무모함의 저주 (흑마 2)", { WARLOCK = 2 } },
+	{ "생명석", { WARLOCK = 1 } },
+	{ "사냥꾼의 징표", { HUNTER = 1 } },
+	{ "약점 노출", { ROGUE = 1 } },
+}
+local ROLE_TXT = { TANK = { "탱", C.tank }, HEALER = { "힐", C.green }, DAMAGER = { "딜", C.dps } }
+local CASTER = { MAGE = true, WARLOCK = true }
+
+local function RaidRoster()
+	local list = {}
+	if IsInRaid() then
+		for i = 1, GetNumGroupMembers() do
+			local ok, n, _, sub = pcall(GetRaidRosterInfo, i)
+			n, sub = ok and plain(n), ok and plain(sub)
+			if type(n) == "string" then
+				local u = "raid" .. i
+				local name = NameOf(u) or (Ambiguate and Ambiguate(n, "none")) or n
+				local role = plain(UnitGroupRolesAssigned(u))
+				list[#list + 1] = { idx = i, unit = u, name = name, class = ClassOf(u), group = sub or 1, role = role ~= "NONE" and role or nil }
+			end
+		end
+	elseif IsInGroup() then
+		for k, u in ipairs(Units()) do
+			local n = NameOf(u)
+			if n then
+				local role = plain(UnitGroupRolesAssigned(u))
+				list[#list + 1] = { idx = k, unit = u, name = n, class = ClassOf(u), group = 1, role = role ~= "NONE" and role or nil }
+			end
+		end
+	end
+	return list
+end
+
+-- 자동 배치 계획: 탱커 + 성기사 · 주술사 하나씩 (헌신 · 진동 · 마법흡수) → 근접 → 힐러 (주술사 먼저, 마나샘)
+--  → 마법사 · 흑마 (흑마가 앞, 피의 서약) → 사냥꾼 · 나머지. 다섯 명씩 1조부터 채운다.
+function M:PlanGroups(list)
+	local used, order = {}, {}
+	local function take(fn, max)
+		local n = 0
+		for _, p in ipairs(list) do
+			if not used[p] and fn(p) and (not max or n < max) then used[p] = true; order[#order + 1] = p; n = n + 1 end
+		end
+	end
+	take(function(p) return p.role == "TANK" end, 2)
+	take(function(p) return p.class == "PALADIN" and p.role ~= "HEALER" end, 1)
+	take(function(p) return p.class == "SHAMAN" and p.role ~= "HEALER" end, 1)
+	take(function(p) return p.role == "TANK" end)
+	take(function(p) return p.role ~= "HEALER" and (p.class == "WARRIOR" or p.class == "ROGUE" or p.class == "PALADIN" or p.class == "SHAMAN") end)
+	-- 힐러: 조마다 주술사 힐러가 앞에 오게
+	local heal, shamans = {}, {}
+	for _, p in ipairs(list) do
+		if not used[p] and p.role == "HEALER" then
+			if p.class == "SHAMAN" then shamans[#shamans + 1] = p else heal[#heal + 1] = p end
+		end
+	end
+	while #heal + #shamans > 0 do
+		if #shamans > 0 then local p = table.remove(shamans, 1); used[p] = true; order[#order + 1] = p end
+		for _ = 1, 4 do
+			if #heal > 0 then local p = table.remove(heal, 1); used[p] = true; order[#order + 1] = p
+			elseif #shamans > 0 then local p = table.remove(shamans, 1); used[p] = true; order[#order + 1] = p end
+		end
+	end
+	local warlocks, casters = {}, {}
+	for _, p in ipairs(list) do
+		if not used[p] and CASTER[p.class] then
+			if p.class == "WARLOCK" then warlocks[#warlocks + 1] = p else casters[#casters + 1] = p end
+		end
+	end
+	while #warlocks + #casters > 0 do
+		if #warlocks > 0 then local p = table.remove(warlocks, 1); used[p] = true; order[#order + 1] = p end
+		for _ = 1, 4 do
+			if #casters > 0 then local p = table.remove(casters, 1); used[p] = true; order[#order + 1] = p
+			elseif #warlocks > 0 then local p = table.remove(warlocks, 1); used[p] = true; order[#order + 1] = p end
+		end
+	end
+	take(function() return true end)
+	local plan = {}
+	for i, p in ipairs(order) do plan[p.name] = math.min(8, math.floor((i - 1) / 5) + 1) end
+	return plan
+end
+
+function M:ApplyPlan(plan)
+	if InCombatLockdown() then print("|cffFFF468FOA|r 전투 중에는 조를 못 바꿔요"); return end
+	if not (IsInRaid() and IsLead()) then print("|cffFFF468FOA|r 조 배치는 공대장 · 부공대장만 할 수 있어요"); return end
+	self.applying = { plan = plan, steps = 0, skip = {} }
+	self:ApplyStep()
+end
+
+function M:ApplyStep()
+	local ap = self.applying
+	if not ap then return end
+	ap.steps = ap.steps + 1
+	if ap.steps > 90 or InCombatLockdown() or not IsInRaid() then self.applying = nil; return end
+	local list = RaidRoster()
+	local cur, count = {}, {}
+	for _, p in ipairs(list) do cur[p.name] = p; count[p.group] = (count[p.group] or 0) + 1 end
+	for _, p in ipairs(list) do
+		local want = ap.plan[p.name]
+		if want and want ~= p.group and not ap.skip[p.name] then
+			if (count[want] or 0) < 5 then
+				pcall(SetRaidSubgroup, p.idx, want)
+			else
+				local partner
+				for _, q in ipairs(list) do
+					if q.group == want and ap.plan[q.name] ~= want then partner = q; break end
+				end
+				if partner then pcall(SwapRaidSubgroup, p.idx, partner.idx) else ap.skip[p.name] = true end
+			end
+			C_Timer.After(0.35, function() M:ApplyStep() end)
+			return
+		end
+	end
+	self.applying = nil
+	print("|cffFFF468FOA|r 조 배치를 마쳤어요")
+end
+
+local function NewMember(parent)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(GW - 16, ROW_H)
+	b:RegisterForDrag("LeftButton")
+	b:RegisterForClicks("RightButtonUp")
+	b.hl = Ink:Round(b, "BACKGROUND", true, false)
+	b.hl:SetAllPoints()
+	b.hl:SetVertexColor(1, 1, 1, 0)
+	b.role = Ink:Text(b, F.bold, 10, C.soft, "CENTER")
+	b.role:SetPoint("LEFT", 2, 0)
+	b.role:SetWidth(16)
+	b.name = Ink:Text(b, F.semi, 12, C.text, "LEFT")
+	b.name:SetPoint("LEFT", 22, 0)
+	b.name:SetWidth(82)
+	b.ilvl = Ink:Text(b, F.latinB, 11, C.muted, "RIGHT")
+	b.ilvl:SetPoint("RIGHT", -4, 0)
+	b:SetScript("OnEnter", function(self)
+		self.hl:SetVertexColor(1, 1, 1, 0.07)
+		Tip(self, self.p.name:gsub("%-.*$", ""), { "끌어서 다른 조로 · 사람 위에 놓으면 맞바꾸기", "오른쪽 클릭: 역할 바꾸기 (탱 → 힐 → 딜)" })
+	end)
+	b:SetScript("OnLeave", function(self) self.hl:SetVertexColor(1, 1, 1, 0); GameTooltip:Hide() end)
+	b:SetScript("OnClick", function(self, btn)
+		if btn ~= "RightButton" or not UnitSetRole then return end
+		local nxt = ({ TANK = "HEALER", HEALER = "DAMAGER", DAMAGER = "TANK" })[self.p.role or "DAMAGER"] or "TANK"
+		pcall(UnitSetRole, self.p.unit, nxt)
+		C_Timer.After(0.4, function() M:PaintComp() end)
+	end)
+	b:SetScript("OnDragStart", function(self)
+		if InCombatLockdown() or not IsLead() then return end
+		M.dragging = self
+		self:SetAlpha(0.45)
+	end)
+	b:SetScript("OnDragStop", function(self)
+		self:SetAlpha(1)
+		if M.dragging ~= self then return end
+		M.dragging = nil
+		M:DropMember(self.p)
+	end)
+	return b
+end
+
+function M:DropMember(p)
+	local f = self.comp
+	if not (f and IsInRaid()) or InCombatLockdown() then return end
+	for _, row in ipairs(f.members.list) do
+		if row:IsShown() and row.p ~= p and MouseIsOver(row) then
+			pcall(SwapRaidSubgroup, p.idx, row.p.idx)
+			C_Timer.After(0.4, function() M:PaintComp() end)
+			return
+		end
+	end
+	for g, box in ipairs(f.boxes) do
+		if box:IsShown() and MouseIsOver(box) and g ~= p.group then
+			if (box.count or 0) < 5 then pcall(SetRaidSubgroup, p.idx, g) end
+			C_Timer.After(0.4, function() M:PaintComp() end)
+			return
+		end
+	end
+end
+
+function M:BuildComp()
+	local f = CreateFrame("Frame", "FOALeadComp", UIParent)
+	f:SetSize(CW, CH)
+	f:SetFrameStrata("HIGH")
+	f:SetToplevel(true)
+	f:EnableMouse(true)
+	f:SetClampedToScreen(true)
+	f:SetMovable(true)
+	f:Hide()
+	f.bg = Ink:Round(f, "BACKGROUND", false, false, -8)
+	f.bg:SetAllPoints()
+	f.bg:SetVertexColor(0.035, 0.04, 0.052, 0.97)
+	f.bd = Ink:Round(f, "BORDER", false, true, -8)
+	f.bd:SetAllPoints()
+	f.bd:SetVertexColor(1, 1, 1, 0.08)
+	if UISpecialFrames then table.insert(UISpecialFrames, "FOALeadComp") end
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", function(self) self:StartMoving() end)
+	f:SetScript("OnDragStop", function(self)
+		self:StopMovingOrSizing()
+		local s = self:GetEffectiveScale()
+		Ink.db.leadCompPos = { math.floor(self:GetLeft() * s + 0.5), math.floor(self:GetTop() * s + 0.5) }
+	end)
+	f.close = CreateFrame("Button", nil, f)
+	f.close:SetSize(26, 26)
+	f.close:SetPoint("TOPRIGHT", -10, -10)
+	f.close.x = Ink:Text(f.close, F.semi, 15, C.muted, "CENTER")
+	f.close.x:SetPoint("CENTER", 0, 1)
+	f.close.x:SetText("×")
+	f.close:SetScript("OnClick", function() f:Hide() end)
+	f.title = Ink:Text(f, F.bold, 22, C.text, "LEFT")
+	f.title:SetPoint("TOPLEFT", 20, -18)
+	f.title:SetText("공대 구성")
+	f.sub = Ink:Text(f, F.sans, 12, C.soft, "LEFT")
+	f.sub:SetPoint("LEFT", f.title, "RIGHT", 12, -1)
+	f.auto = Pill(f, 112, 32, "조 자동 배치", nil, C.accent, 0.16)
+	f.auto:SetPoint("TOPRIGHT", -46, -14)
+	f.auto:SetScript("OnClick", function()
+		local plan = M:PlanGroups(RaidRoster())
+		M:ApplyPlan(plan)
+	end)
+	f.auto:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.26)
+		Tip(self, "조 자동 배치", { "1조: 탱커 + 성기사 · 주술사 (헌신의 오라 · 진동 · 마법흡수)", "힐러 조: 주술사 힐러 먼저 (마나샘)", "마법 조: 흑마법사 먼저 (피의 서약)", "공대장 · 부공대장 · 전투 밖에서만" })
+	end)
+	f.tell = Pill(f, 104, 32, "공대에 알리기", nil, C.text, 0.06)
+	f.tell:SetPoint("RIGHT", f.auto, "LEFT", -8, 0)
+	f.tell:SetScript("OnClick", function() M:AnnounceComp() end)
+	f.chips = Ink:Text(f, F.semi, 12, C.soft, "LEFT")
+	f.chips:SetPoint("TOPLEFT", 20, -56)
+	f.boxes = {}
+	for g = 1, 8 do
+		local box = CreateFrame("Frame", nil, f)
+		box:SetSize(GW, 30 + 5 * ROW_H + 10)
+		local col, row = (g - 1) % 4, math.floor((g - 1) / 4)
+		box:SetPoint("TOPLEFT", 20 + col * (GW + 10), -86 - row * (30 + 5 * ROW_H + 10 + 12))
+		box.bg = Ink:Round(box, "BACKGROUND", false, false)
+		box.bg:SetAllPoints()
+		box.bg:SetVertexColor(1, 1, 1, 0.035)
+		box.bd = Ink:Round(box, "BORDER", false, true)
+		box.bd:SetAllPoints()
+		box.bd:SetVertexColor(1, 1, 1, 0.07)
+		box.head = Ink:Text(box, F.latinB, 13, C.text, "LEFT")
+		box.head:SetPoint("TOPLEFT", 10, -8)
+		box.buff = Ink:Text(box, F.semi, 10, C.gold, "LEFT")
+		box.buff:SetPoint("LEFT", box.head, "RIGHT", 8, 0)
+		box.buff:SetWidth(GW - 40)
+		f.boxes[g] = box
+	end
+	f.members = Pool(f, NewMember)
+	-- 오른쪽
+	f.side = CreateFrame("Frame", nil, f)
+	f.side:SetPoint("TOPRIGHT", -20, -86)
+	f.side:SetSize(CSIDE - 20, CH - 86 - 20)
+	f.sTexts = Pool(f.side, NewText)
+	f.foot = Ink:Text(f, F.sans, 11, C.muted, "LEFT")
+	f.foot:SetPoint("BOTTOMLEFT", 20, 16)
+	f.foot:SetText("이름을 끌어 조를 옮겨요 · 사람 위에 놓으면 맞바꿔요 · 오른쪽 클릭 역할 · 전투 중에는 잠겨요")
+	self.comp = f
+end
+
+function M:ToggleComp()
+	if self.comp and self.comp:IsShown() then self.comp:Hide(); return end
+	self:Index()
+	if not self.comp then self:BuildComp() end
+	local f, p = self.comp, Ink.db.leadCompPos
+	f:ClearAllPoints()
+	if p then
+		local s = f:GetEffectiveScale()
+		f:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", p[1] / s, p[2] / s)
+	else
+		f:SetPoint("CENTER", UIParent, "CENTER", 0, 20)
+	end
+	f:Show()
+	self:PaintComp()
+	if IsInGroup() then self:AskGear(); self:QueueInspect() end
+end
+
+function M:CompBoss()
+	local b = self:CurrentBoss()
+	if b then return b end
+	local here = self:HereRaid()
+	local r = here and self:RaidByKey(here)
+	return r and r.bosses[1]
+end
+
+function M:PaintComp()
+	local f = self.comp
+	if not (f and f:IsShown()) then return end
+	local list = RaidRoster()
+	local byGroup, classN, roleN, sum, n = {}, {}, { TANK = 0, HEALER = 0, DAMAGER = 0 }, 0, 0
+	for _, p in ipairs(list) do
+		byGroup[p.group] = byGroup[p.group] or {}
+		table.insert(byGroup[p.group], p)
+		if p.class then classN[p.class] = (classN[p.class] or 0) + 1 end
+		if p.role then roleN[p.role] = (roleN[p.role] or 0) + 1 end
+		local g = self.gear[p.name]
+		if g and g.ilvl then sum = sum + g.ilvl; n = n + 1 end
+	end
+	local b = self:CompBoss()
+	f.sub:SetText(#list > 0 and (#list .. "명" .. (b and (" · 다음 " .. b.en) or "")) or "파티나 공격대에 들어가면 채워져요")
+	local chips = string.format("|cff%s탱 %d|r   |cff%s힐 %d|r   |cff%s딜 %d|r", "A7C3FF", roleN.TANK, "8BE0B0", roleN.HEALER, "FFAAA2", roleN.DAMAGER)
+	local unknown = #list - roleN.TANK - roleN.HEALER - roleN.DAMAGER
+	if unknown > 0 then chips = chips .. string.format("   |cff8E939B역할 없음 %d|r", unknown) end
+	if n > 0 then chips = chips .. string.format("   평균 템렙 |cffF3F2EE%.1f|r", sum / n) end
+	f.chips:SetText(chips)
+	-- 조
+	f.members:Reset()
+	local groups = IsInRaid() and math.max(2, math.min(8, math.ceil(math.max(#list, 1) / 5))) or 1
+	for g = 1, 8 do if byGroup[g] and g > groups then groups = g end end
+	local min = Ink.db.leadIlvlMin or 0
+	for g = 1, 8 do
+		local box = f.boxes[g]
+		local mem = byGroup[g] or {}
+		box:SetShown(g <= groups)
+		box.count = #mem
+		box.head:SetText(g .. "조")
+		local seen, buffs = {}, {}
+		for _, p in ipairs(mem) do
+			local gb = p.class and GROUP_BUFF[p.class]
+			if gb and not seen[gb] then seen[gb] = true; buffs[#buffs + 1] = gb end
+		end
+		box.buff:SetText(table.concat(buffs, " · "))
+		table.sort(mem, function(a, c)
+			local o = { TANK = 1, HEALER = 2, DAMAGER = 3 }
+			local ao, co = o[a.role or ""] or 4, o[c.role or ""] or 4
+			if ao ~= co then return ao < co end
+			return a.name < c.name
+		end)
+		for i, p in ipairs(mem) do
+			local row = f.members:Get()
+			row.p = p
+			row:ClearAllPoints()
+			row:SetPoint("TOPLEFT", box, "TOPLEFT", 8, -30 - (i - 1) * ROW_H)
+			local rt = ROLE_TXT[p.role or ""] or { "·", C.muted }
+			row.role:SetText(rt[1])
+			row.role:SetTextColor(rt[2][1], rt[2][2], rt[2][3])
+			row.name:SetText(Colored(p.name, p.class))
+			local gr = self.gear[p.name]
+			local low = gr and gr.ilvl and min > 0 and gr.ilvl < min
+			row.ilvl:SetText(gr and gr.ilvl and string.format("%.1f", gr.ilvl) or "")
+			local ic = low and C.red or C.muted
+			row.ilvl:SetTextColor(ic[1], ic[2], ic[3])
+		end
+	end
+	-- 오른쪽
+	f.sTexts:Reset()
+	local W = CSIDE - 20
+	local y = 0
+	local function T(text, col, font, size)
+		local t = f.sTexts:Get()
+		t:SetFont(font or F.sans, Ink:BoostSize(size or 12), "")
+		col = col or C.soft
+		t:SetTextColor(col[1], col[2], col[3])
+		t:SetWidth(W)
+		t:SetWordWrap(true)
+		t:SetText(text)
+		t:ClearAllPoints()
+		t:SetPoint("TOPLEFT", f.side, "TOPLEFT", 0, -y)
+		y = y + math.ceil(t:GetStringHeight() or 14) + 6
+	end
+	local have, total = 0, #COVER
+	local lines = {}
+	self.compMissing = {}
+	for _, c in ipairs(COVER) do
+		local ok = true
+		for cls, need in pairs(c[2]) do if (classN[cls] or 0) < need then ok = false end end
+		if ok then have = have + 1 else self.compMissing[#self.compMissing + 1] = c[1] end
+		local label = c[1]
+		if c[3] and ok then label = label .. " " .. (classN.PALADIN or 0) .. "개" end
+		lines[#lines + 1] = (ok and "|cff6FD39A✓|r " or "|cffFF8C7E✕|r ") .. (ok and label or ("|cffFFB8AE" .. label .. "|r"))
+	end
+	T(string.format("버프 커버리지 · %d/%d", have, total), C.text, F.bold, 13)
+	T(table.concat(lines, "\n"), C.soft, F.sans, 12)
+	y = y + 8
+	self.compNeeds = {}
+	if b then
+		T(b.en .. "에 필요한 것", C.accent, F.bold, 13)
+		local need = {}
+		if b.tanks then
+			local ok = roleN.TANK >= b.tanks
+			need[#need + 1] = (ok and "|cff6FD39A✓|r " or "|cffE3C07A!|r ") .. "탱커 " .. b.tanks .. "명 · 지금 " .. roleN.TANK
+			if not ok then self.compNeeds[#self.compNeeds + 1] = "탱커 " .. b.tanks .. "명 (지금 " .. roleN.TANK .. ")" end
+		end
+		if b.healers then
+			local ok = roleN.HEALER >= b.healers
+			need[#need + 1] = (ok and "|cff6FD39A✓|r " or "|cffE3C07A!|r ") .. "힐러 " .. b.healers .. "명 · 지금 " .. roleN.HEALER
+			if not ok then self.compNeeds[#self.compNeeds + 1] = "힐러 " .. b.healers .. "명 (지금 " .. roleN.HEALER .. ")" end
+		end
+		for _, r in ipairs(self:Assign(b)) do
+			if r.miss then
+				need[#need + 1] = "|cffFF8C7E✕|r " .. r.what
+				self.compNeeds[#self.compNeeds + 1] = r.what
+			end
+		end
+		if #need == 0 then need[1] = "|cff6FD39A✓|r 맡길 역할이 다 있어요" end
+		T(table.concat(need, "\n"), C.soft, F.sans, 12)
+		y = y + 8
+	end
+	T("포에버는 외침 · 공격용 토템 · 저항 오라가 공대 전체에 닿아요. 조를 가르는 기준은 조 한정 버프: 헌신의 오라 · 진동 · 마법흡수 토템은 탱커 조, 마나샘은 힐러 조, 피의 서약은 흑마 조.", C.muted, F.sans, 11)
+end
+
+function M:AnnounceComp()
+	local list = RaidRoster()
+	if #list == 0 then return end
+	local roleN = { TANK = 0, HEALER = 0, DAMAGER = 0 }
+	for _, p in ipairs(list) do if p.role then roleN[p.role] = roleN[p.role] + 1 end end
+	local lines = { string.format("[FOA] 구성 %d명 · 탱 %d · 힐 %d · 딜 %d", #list, roleN.TANK, roleN.HEALER, roleN.DAMAGER) }
+	if self.compMissing and #self.compMissing > 0 then lines[#lines + 1] = "빠진 버프: " .. table.concat(self.compMissing, " · ") end
+	local b = self:CompBoss()
+	if b and self.compNeeds and #self.compNeeds > 0 then lines[#lines + 1] = b.en .. " 준비 필요: " .. table.concat(self.compNeeds, " · ") end
+	local chan = IsInRaid() and "RAID" or (IsInGroup() and "PARTY") or nil
+	for i, l in ipairs(lines) do
+		C_Timer.After((i - 1) * 0.3, function()
+			if chan then Chat(l, chan) else print("|cffFFF468FOA|r " .. l) end
+		end)
+	end
+end
+
+-------------------------------------------------------------------------------
+-- 원형 퀵메뉴 (시안 C)
+--  단축키(키 설정 › FOA UI › 공대장: 원형 메뉴) → 커서 자리에 원이 열리고, 누르면 실행 · 원이 닫힌다
+--   바깥 8: 바닥 징표 (왼쪽 설치 · 오른쪽 지우기) · 안쪽 6: 빠른 콜 · 가운데: 전투 준비
+--  원 · 버튼 모두 보안 버튼(SecureHandler)이라 전투 중에도 열고 쓸 수 있다.
+--  다시 단축키 · 아래 × 로 닫기. 빠른 콜 글은 전투 밖에서 권한에 맞춰 (공격대 경보 / 공격대 / 파티) 바뀐다.
+-------------------------------------------------------------------------------
+local RING_SIZE, RING_R, RING_Q = 300, 112, 62
+local RING_ORDER = { 8, 4, 1, 7, 2, 3, 6, 5 } -- 위부터 시계 방향: 해골 · 가위표 · 네모 · 달 · 세모 · 마름모 · 동그라미 · 별
+
+function M:BuildRing()
+	local keyDown = GetCVarBool and GetCVarBool("ActionButtonUseKeyDown")
+	local ring = CreateFrame("Frame", "FOALeadRing", UIParent, "SecureHandlerBaseTemplate")
+	ring:SetSize(RING_SIZE, RING_SIZE)
+	ring:SetFrameStrata("DIALOG")
+	ring:SetPoint("CENTER")
+	ring:Hide()
+	local disc = Ink.tex.disc or Ink.tex.white
+	ring.bg = ring:CreateTexture(nil, "BACKGROUND", nil, -8)
+	ring.bg:SetTexture(disc)
+	ring.bg:SetAllPoints()
+	ring.bg:SetVertexColor(0.05, 0.055, 0.07, 0.88)
+	ring.mid = ring:CreateTexture(nil, "BACKGROUND", nil, -7)
+	ring.mid:SetTexture(disc)
+	ring.mid:SetSize((RING_Q + 40) * 2, (RING_Q + 40) * 2)
+	ring.mid:SetPoint("CENTER")
+	ring.mid:SetVertexColor(1, 1, 1, 0.045)
+	ring.label = Ink:Text(ring, F.bold, 14, C.text, "CENTER")
+	ring.label:SetPoint("TOP", ring, "BOTTOM", 0, -10)
+	ring.hint = Ink:Text(ring, F.sans, 11, C.muted, "CENTER")
+	ring.hint:SetPoint("TOP", ring.label, "BOTTOM", 0, -4)
+	ring.hint:SetText("누르면 실행 · 다시 단축키나 × 로 닫기")
+	self.ring = ring
+
+	local function Hover(b, text)
+		b:SetScript("OnEnter", function(self)
+			self.hl:SetVertexColor(C.accent[1], C.accent[2], C.accent[3], 0.22)
+			ring.label:SetText(self.tipText or text)
+		end)
+		b:SetScript("OnLeave", function(self)
+			self.hl:SetVertexColor(1, 1, 1, self.baseA or 0.06)
+			ring.label:SetText("")
+		end)
+	end
+	local function Secure(name, w, h, x, y, round)
+		local b = CreateFrame("Button", name, ring, "SecureActionButtonTemplate")
+		b:SetSize(w, h)
+		b:SetPoint("CENTER", ring, "CENTER", x, y)
+		b:RegisterForClicks(keyDown and "AnyDown" or "AnyUp")
+		if round then
+			b.hl = b:CreateTexture(nil, "BACKGROUND")
+			b.hl:SetTexture(disc)
+			b.hl:SetAllPoints()
+		else
+			b.hl = Ink:Round(b, "BACKGROUND", true, false)
+			b.hl:SetAllPoints()
+		end
+		b.baseA = 0.06
+		b.hl:SetVertexColor(1, 1, 1, b.baseA)
+		-- 누른 뒤 원 닫기 (보안 처리라 전투 중에도)
+		ring:WrapScript(b, "OnClick", "return nil, true", "owner:Hide()")
+		return b
+	end
+	-- 바닥 징표 8
+	for i, wm in ipairs(RING_ORDER) do
+		local a = math.rad(90 - (i - 1) * 45)
+		local b = Secure("FOALeadRingM" .. i, 50, 50, math.cos(a) * RING_R, math.sin(a) * RING_R, true)
+		b:SetAttribute("type1", "worldmarker")
+		b:SetAttribute("marker1", wm)
+		b:SetAttribute("action1", "set")
+		b:SetAttribute("type2", "worldmarker")
+		b:SetAttribute("marker2", wm)
+		b:SetAttribute("action2", "clear")
+		b.icon = b:CreateTexture(nil, "ARTWORK")
+		b.icon:SetTexture(RT_TEX .. WM[wm].rt)
+		b.icon:SetSize(24, 24)
+		b.icon:SetPoint("CENTER")
+		Hover(b, "바닥 징표 · " .. WM[wm].name .. "  (오른쪽 클릭 지우기)")
+	end
+	-- 빠른 콜 6
+	ring.calls = {}
+	local CALLS = { "모여", "흩어져", "멈춰", "쿨 써요", "탱 교대", "뒤로" }
+	for i, t in ipairs(CALLS) do
+		local a = math.rad(90 - (i - 1) * 60)
+		local b = Secure("FOALeadRingQ" .. i, 58, 26, math.cos(a) * RING_Q, math.sin(a) * RING_Q, false)
+		b:SetAttribute("type", "macro")
+		b.text = t
+		b.label = Ink:Text(b, F.bold, 12, C.text, "CENTER")
+		b.label:SetPoint("CENTER", 0, 0)
+		b.label:SetText(t)
+		Hover(b, t)
+		ring.calls[i] = b
+	end
+	-- 가운데: 전투 준비
+	local c = Secure("FOALeadRingReady", 70, 70, 0, 0, true)
+	c:SetAttribute("type", "macro")
+	c:SetAttribute("macrotext", "/readycheck")
+	c.baseA = 0.12
+	c.hl:SetVertexColor(C.green[1], C.green[2], C.green[3], 0.14)
+	c.icon = c:CreateTexture(nil, "ARTWORK")
+	c.icon:SetTexture(Ink.icon("Check"))
+	c.icon:SetSize(18, 18)
+	c.icon:SetPoint("CENTER", 0, 7)
+	c.icon:SetVertexColor(C.green[1], C.green[2], C.green[3])
+	c.t = Ink:Text(c, F.bold, 12, C.green, "CENTER")
+	c.t:SetPoint("CENTER", 0, -11)
+	c.t:SetText("전준")
+	Hover(c, "전투 준비 확인")
+	-- 닫기 (보안: 원 숨기기)
+	local x = CreateFrame("Button", "FOALeadRingClose", ring, "SecureHandlerClickTemplate")
+	x:SetSize(26, 26)
+	x:SetPoint("BOTTOM", ring, "BOTTOM", 0, 6)
+	x:SetFrameRef("ring", ring)
+	x:SetAttribute("_onclick", [[ self:GetFrameRef("ring"):Hide() ]])
+	x.t = Ink:Text(x, F.semi, 16, C.muted, "CENTER")
+	x.t:SetPoint("CENTER", 0, 1)
+	x.t:SetText("×")
+	-- 단축키: 커서 자리에 열기 / 닫기
+	local key = CreateFrame("Button", "FOALeadRingKey", UIParent, "SecureHandlerClickTemplate")
+	key:SetFrameRef("ring", ring)
+	key:SetAttribute("_onclick", [[
+		local ring = self:GetFrameRef("ring")
+		if ring:IsShown() then ring:Hide() return end
+		ring:ClearAllPoints()
+		ring:SetPoint("CENTER", "$cursor")
+		ring:Show()
+	]])
+	self:RingCalls()
+end
+
+-- 빠른 콜 글 (전투 밖에서만 바꿀 수 있다)
+function M:RingCalls()
+	local ring = self.ring
+	if not ring or InCombatLockdown() then return end
+	local cmd = IsInRaid() and (IsLead() and "/rw " or "/ra ") or (IsInGroup() and "/p " or "/rw ")
+	for _, b in ipairs(ring.calls) do b:SetAttribute("macrotext", cmd .. b.text) end
+end
+
+-------------------------------------------------------------------------------
 -- 단축키 버튼 (키 설정 › FOA UI)
 -------------------------------------------------------------------------------
 local function KeyButton(name, fn)
@@ -1567,6 +2150,8 @@ end
 
 _G["BINDING_NAME_CLICK FOALeadWarnKey:LeftButton"] = "공대장: 경보 입력"
 _G["BINDING_NAME_CLICK FOALeadJournalKey:LeftButton"] = "공대장: 공략 저널"
+_G["BINDING_NAME_CLICK FOALeadCompKey:LeftButton"] = "공대장: 공대 구성"
+_G["BINDING_NAME_CLICK FOALeadRingKey:LeftButton"] = "공대장: 원형 메뉴 (커서 자리에 열기)"
 _G["BINDING_NAME_CLICK FOALeadReadyKey:LeftButton"] = "공대장: 전투 준비 확인"
 _G["BINDING_NAME_CLICK FOALeadPullKey:LeftButton"] = "공대장: 풀 카운트 10초"
 _G["BINDING_NAME_CLICK FOALeadMarkClear:LeftButton"] = "공대장: 바닥 징표 모두 지우기"
@@ -1584,13 +2169,19 @@ function M:Init()
 	SLASH_FOALEAD1 = "/공략"
 	SLASH_FOALEAD2 = "/foaj"
 	SlashCmdList.FOALEAD = function() M:ToggleJournal() end
+	SLASH_FOALEADCOMP1 = "/구성"
+	SlashCmdList.FOALEADCOMP = function() M:ToggleComp() end
+	KeyButton("FOALeadCompKey", function() M:ToggleComp() end)
 	SLASH_FOALEADBAR1 = "/공대장"
 	SlashCmdList.FOALEADBAR = function()
 		M.testing = not M.testing
 		M:UpdateVis()
 		print("|cffFFF468FOA|r 공대장 줄 " .. (M.testing and "미리 보기 켬 (혼자여도 보임 · 다시 /공대장 으로 끔)" or "미리 보기 끔"))
 	end
-	if Ink.db.lead ~= false then self:BuildStrip() end
+	if Ink.db.lead ~= false then
+		self:BuildStrip()
+		if Ink.db.leadRing ~= false then pcall(self.BuildRing, self) end
+	end
 	if C_ChatInfo and C_ChatInfo.RegisterAddonMessagePrefix then pcall(C_ChatInfo.RegisterAddonMessagePrefix, PREFIX) end
 	if TooltipDataProcessor and Enum.TooltipDataType then
 		TooltipDataProcessor.AddTooltipPostCall(Enum.TooltipDataType.Unit, function(tt) pcall(OnUnitTip, tt) end)

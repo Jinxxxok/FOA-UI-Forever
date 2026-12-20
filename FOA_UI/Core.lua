@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.67.0"
+Ink.version = "0.68.0"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -1543,6 +1543,7 @@ local defaults = {
 	leadReady = true,     -- 전투 준비 결과 요약
 	leadIlvl = true,      -- 공대원 템렙 자동 공유 · 살펴보기 · 공대 칸 · 툴팁
 	leadTip = true,       -- 공격대 보스 툴팁에 핵심 콜
+	leadRing = true,      -- 원형 퀵메뉴 (단축키)
 }
 Ink.defaults = defaults
 
