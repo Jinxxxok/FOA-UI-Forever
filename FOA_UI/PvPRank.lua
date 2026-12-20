@@ -51,12 +51,43 @@ local function Title(r)
 end
 local function OtherTitle(r) return (Horde() and TITLE_A or TITLE_H)[r] or "" end
 
-local function HasAtlas(a) return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(a) ~= nil end
-local function Insignia(tex, r)
+local function AtlasInfo(a) return C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(a) end
+-- 휘장: 아틀라스 원래 비율 그대로 상자(bw × bh) 안에 맞춘다 (예전엔 상자 비율로 늘려서 위로 길쭉했다)
+local function Insignia(tex, r, bw, bh)
 	local a = r and r > 0 and ("UI-Character-Info-Honor-Icon-" .. r) or (Horde() and "UI-Character-Info-Honor-Icon-Horde" or "UI-Character-Info-Honor-Icon-Alliance")
-	if HasAtlas(a) then tex:SetAtlas(a); return true end
+	local info = AtlasInfo(a)
+	if info then
+		tex:SetAtlas(a)
+		if bw and bh then
+			local w, h = info.width or bw, info.height or bh
+			if not (w and h and w > 0 and h > 0) then w, h = bw, bh end
+			local k = math.min(bw / w, bh / h)
+			tex:SetSize(w * k, h * k)
+		end
+		return true
+	end
 	tex:SetTexture(nil)
 	return false
+end
+-- 캐릭터 창 오른쪽 세로 탭 줄(캐릭터 · 평판 · PvP … · FOA BIS)을 가리지 않게 그 바깥에 붙인다
+local function Offset()
+	local cf = CharacterFrame
+	local r = cf and cf:GetRight()
+	if not r then return 10 end
+	local maxR = r
+	local function take(fr)
+		if fr and fr.IsShown and fr:IsShown() and fr.GetRight then
+			local x = fr:GetRight()
+			if x and x > maxR and x < r + 200 then maxR = x end
+		end
+	end
+	local mt = cf.ModeTabs
+	if mt then
+		take(mt)
+		for _, t in ipairs(mt.Tabs or {}) do take(t) end
+	end
+	take(_G.FOABisTab)
+	return math.floor(maxR - r + 12 + 0.5)
 end
 
 -- 계급 자료: 게임 값 (없으면 표 값)
@@ -153,9 +184,9 @@ function M:Build()
 	f:EnableMouse(true)
 	f:Hide()
 	Panel(f)
-	f.foaResetPos = function(s) Ink:PanelPoint(s, "pvpRank", host, 10, 0) end
+	f.foaResetPos = function(s) Ink:PanelPoint(s, "pvpRank", host, Offset(), 0) end
 	if host then
-		Ink:PanelPoint(f, "pvpRank", host, 10, 0)
+		Ink:PanelPoint(f, "pvpRank", host, Offset(), 0)
 		Ink:MakeDraggable(f, "pvpRank", host)
 	end
 
@@ -172,10 +203,10 @@ function M:Build()
 		t:SetColorTexture(0.035, 0.04, 0.052, 1)
 		f.rankTicks[i] = t
 	end
-	f.capTick = Tick(ring, 94, 2, 20, "OVERLAY", 3)
+	f.capTick = Tick(ring, 94, 2, 14, "OVERLAY", 3)
 	f.capTick:SetColorTexture(1, 1, 1, 0.9)
 	f.badge = ring:CreateTexture(nil, "OVERLAY")
-	f.badge:SetSize(52, 60)
+	f.badge:SetSize(58, 58)
 	f.badge:SetPoint("CENTER", 0, 26)
 	f.badgeNum = Ink:Text(ring, F.latinB, 22, C.gold, "CENTER")
 	f.badgeNum:SetPoint("CENTER", 0, 26)
@@ -267,12 +298,12 @@ function M:Build()
 		c.glow:SetSize(cw - 4, 58)
 		c.glow:SetPoint("TOP", 0, 0)
 		c.icon = c:CreateTexture(nil, "ARTWORK")
-		c.icon:SetSize(30, 35)
-		c.icon:SetPoint("TOP", 0, -6)
+		c.icon:SetSize(32, 32)
+		c.icon:SetPoint("CENTER", c, "TOP", 0, -24)
 		c.num = Ink:Text(c, F.latinB, 13, C.text, "CENTER")
 		c.num:SetPoint("CENTER", c.icon, "CENTER", 0, 0)
 		c.n = Ink:Text(c, F.latinB, 10, C.soft, "CENTER")
-		c.n:SetPoint("TOP", c.icon, "BOTTOM", 0, -4)
+		c.n:SetPoint("TOP", c, "TOP", 0, -45)
 		c.label = Ink:Text(c, F.sans, 10, C.gold, "CENTER")
 		c.label:SetPoint("TOP", c.n, "BOTTOM", 0, -3)
 		c.label:SetWidth(cw * 2)
@@ -342,7 +373,7 @@ function M:Paint()
 		if i < d.max and d.total > 0 then t:Place(Total(i) / d.total); t:Show() else t:Hide() end
 	end
 	if d.cap < d.max and d.total > 0 then f.capTick:Place(Total(d.cap) / d.total); f.capTick:Show() else f.capTick:Hide() end
-	local has = Insignia(f.badge, d.rank)
+	local has = Insignia(f.badge, d.rank, 60, 56)
 	f.badgeNum:SetShown(not has)
 	f.badgeNum:SetText(d.rank > 0 and tostring(d.rank) or "-")
 	f.title:SetText(Title(d.rank))
@@ -377,7 +408,7 @@ function M:Paint()
 			local icon
 			for _, rw in ipairs(Rewards(r)) do if type(rw) == "table" and rw.icon then icon = rw.icon; break end end
 			if icon then c.icon:SetTexture(icon); c.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92); c.icon:SetSize(24, 24)
-			else Insignia(c.icon, r); c.icon:SetTexCoord(0, 1, 0, 1); c.icon:SetSize(22, 26) end
+			else c.icon:SetTexCoord(0, 1, 0, 1); Insignia(c.icon, r, 26, 26) end
 			c.icon:SetDesaturated(locked)
 			c.icon:SetAlpha(locked and 0.6 or 1)
 			if i == 1 and not locked then
@@ -399,7 +430,7 @@ function M:Paint()
 	-- 전체 14계급
 	for r, c in ipairs(f.cells) do
 		local done, cur, locked = r <= d.rank, r == d.rank, r > d.cap
-		local has2 = Insignia(c.icon, r)
+		local has2 = Insignia(c.icon, r, 32, 32)
 		c.num:SetShown(not has2)
 		c.num:SetText(r)
 		c.icon:SetDesaturated(not done)
@@ -428,6 +459,7 @@ function M:Sync()
 	local on = Ink.db.pvpRank ~= false and PVPRankFrame and PVPRankFrame:IsVisible()
 	if on then
 		self:Build()
+		if not self.f:IsShown() and CharacterFrame and not self.f.foaMoving then Ink:PanelPoint(self.f, "pvpRank", CharacterFrame, Offset(), 0) end
 		self.f:Show()
 		self:Paint()
 	elseif self.f then
