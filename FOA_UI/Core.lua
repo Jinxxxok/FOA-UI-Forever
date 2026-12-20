@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.70.2"
+Ink.version = "0.71.0"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -1552,6 +1552,7 @@ local defaults = {
 	barMacroName = true,
 	mapScaleUp = false,
 	lead = true,          -- 공대장 줄 (바닥 징표 · 전준 · 풀 · 경보 · 공략 저널)
+	pvpRank = true,       -- 캐릭터 창 PvP 탭 옆 계급 진행 (원형 게이지 · 다음 보상 · 전체 14계급)
 	leadReady = true,     -- 전투 준비 결과 요약
 	leadIlvl = true,      -- 공대원 템렙 자동 공유 · 살펴보기 · 공대 칸 · 툴팁
 	leadTip = true,       -- 공격대 보스 툴팁에 핵심 콜

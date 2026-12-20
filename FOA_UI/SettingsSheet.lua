@@ -589,6 +589,10 @@ function M:BuildRegistry()
 				SW("leadIlvl", "공대원 템렙", "FOA 쓰는 사람끼리 평균 템렙 · 마부 빠짐 · 내구도 자동 공유, 나머지는 가까이서 살펴보기 · 공대 칸(전투 밖) · 툴팁 · 저널 장비 탭"),
 				SW("leadTip", "보스 공략 툴팁", "공격대 우두머리에 마우스를 올리면 핵심 콜 3줄 · /공략 으로 공략 저널"),
 			} },
+			{ t = "PvP", rows = {
+				SW("pvpRank", "PvP 계급 진행", "캐릭터 창 PvP 탭 옆에 원형 게이지 — 이번 계급 · 시즌 전체 · 이번 주 최대 계급 · 다음 3계급 보상 · 전체 14계급 휘장",
+					{ apply = function() call("PvPRank", "Sync") end }),
+			} },
 		},
 		fx = {
 			{ t = "설정 창", rows = {
