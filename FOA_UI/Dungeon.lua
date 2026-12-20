@@ -806,6 +806,14 @@ function M.FacGuide(kind, skey)
 		for id, t in pairs(B.specs[skey].src or {}) do local m = Mine(id); if m and not src[m] then src[m] = t end end
 	end
 	local v = { from = d.from, stats = d.stats, psrc = d.psrc, esrc = d.esrc, csrc = d.csrc, g = g, alt = alt, src = src, en = d.en, co = d.co }
+	-- 레이드 목록은 장비만 있다 → 마부 · 소모품 · 능력치 순서는 같은 전문화 준비물 자료(레이드 공략 기준)로
+	--  (이게 없으면 레이드 보기에서 준비물 칸이 "자료 준비 중"으로 비었다)
+	local pre = kind == "raid" and B.specs and B.specs[skey or ""]
+	if pre then
+		for _, k in ipairs({ "stats", "psrc", "esrc", "csrc", "en", "co" }) do
+			if v[k] == nil then v[k] = pre[k] end
+		end
+	end
 	M.facGuideCache[ck] = v
 	return v
 end
@@ -6742,7 +6750,7 @@ function M:PaintPrepForever(f, fo)
 		.. (e > 0 and string.format("마법부여 %d / %d 적용 · ", eDone, e) or "")
 		.. "소모품 " .. (fo.csrc or fo.psrc or "Method 포에버 공략 (1.60.1)")
 		.. (fo.esrc and (" · 마법부여 " .. fo.esrc) or "")
-		.. (soonN > 0 and "\n흐린 줄 = 아직 구할 수 없음 (자연의 영약: 공격대에서 조제법이 나와야 함) · 그 아래 \"대체\"를 쓰세요" or ""))
+		.. (soonN > 0 and "\n흐린 줄 = 아직 구할 수 없음 (자연의 영약: 조제법 나오는 곳 미확인) · 그 아래 \"대체\"를 쓰세요" or ""))
 end
 
 -------------------------------------------------------------------------------
@@ -6999,7 +7007,10 @@ function M:PaintPrep()
 			f.hint:SetText("이 특성은 아직 준비물 자료가 없어요 (공략이 올라오는 대로 추가).")
 			return
 		else
-			self:PaintPrepForever(f, spec.fo)
+			-- 준비물은 장비 보기(레이드 · PvP)와 상관없이 그 전문화 준비물 자료로 (PvP 공략 · 레이드 목록엔 장비만 있음)
+			local fo = spec.fo
+			if not (fo and (fo.en or fo.co)) then fo = M.FacGuide("specs", SpecKey()) or fo end
+			self:PaintPrepForever(f, fo or {})
 		end
 		if self.prepMissing and (self.prepRetry or 0) < 12 then
 			self.prepRetry = (self.prepRetry or 0) + 1
