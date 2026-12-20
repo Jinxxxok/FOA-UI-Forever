@@ -72,19 +72,19 @@ end
 -- 캐릭터 창 오른쪽 세로 탭 줄(캐릭터 · 평판 · PvP … · FOA BIS)을 가리지 않게 그 바깥에 붙인다
 local function Offset()
 	local cf = CharacterFrame
-	local r = cf and cf:GetRight()
-	if not r then return 10 end
+	local r = cf and cf.GetRight and cf:GetRight()
+	if type(r) ~= "number" then return 10 end
 	local maxR = r
 	local function take(fr)
-		if fr and fr.IsShown and fr:IsShown() and fr.GetRight then
+		if type(fr) == "table" and fr.IsShown and fr:IsShown() and fr.GetRight then
 			local x = fr:GetRight()
-			if x and x > maxR and x < r + 200 then maxR = x end
+			if type(x) == "number" and x > maxR and x < r + 200 then maxR = x end
 		end
 	end
 	local mt = cf.ModeTabs
 	if mt then
 		take(mt)
-		for _, t in ipairs(mt.Tabs or {}) do take(t) end
+		if type(mt) == "table" and type(mt.Tabs) == "table" then for _, t in ipairs(mt.Tabs) do take(t) end end
 	end
 	take(_G.FOABisTab)
 	return math.floor(maxR - r + 12 + 0.5)
