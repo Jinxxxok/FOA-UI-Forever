@@ -9,7 +9,8 @@
 --                  나머지는 가까이 있을 때 살펴보기로 읽는다 → 공대 칸 왼쪽 아래(전투 밖) · 툴팁 · 저널 장비 탭
 --   · 보스 툴팁: 공격대 우두머리에 마우스를 올리면 핵심 콜 3줄
 --   · 공략 저널 (/공략): 세 공격대 23 우두머리 · 단계 · 기술 · 콜(누르면 경보) · 우리 공대 배정(지금 공대원으로 자동) · 장비
---  보안: 바닥 징표는 보안 버튼(worldmarker · raidtarget)이라 전투 중에도 클릭 · 단축키가 된다.
+--  보안: 바닥 징표는 보안 버튼이라 전투 중에도 클릭 · 단축키가 된다. 왼쪽 = 보안 매크로 /cwm N + /wm N (이미 깔렸으면 옮기기)
+--        unit 속성은 두지 않는다 (대상이 없으면 보안 버튼이 클릭을 버림 → 0.72.1 전엔 대상 없을 때 안 눌렸다)
 --        줄을 보이고 숨기는 것은 전투 밖에서만 (전투 중 바뀌면 전투가 끝난 뒤).
 --  포에버는 전투 중 보스 체력 · 기술 이름을 비공개로 보내서, 체력 단계 자동 경보는 하지 않는다 (콜은 버튼으로 보낸다).
 
@@ -244,21 +245,30 @@ end
 -------------------------------------------------------------------------------
 local MB, PAD = 30, 5
 
+-- 바닥 징표 버튼 속성: 왼쪽 = 이미 깔려 있으면 지우고 다시 (옮기기) · 오른쪽 = 지우기
+--  게임의 바닥 징표 설치는 이미 깔린 번호에는 아무 일도 안 해서 (블리자드 공대 관리자도 지우고 다시 깐다)
+--  왼쪽은 보안 매크로 /cwm N + /wm N (한국어 클라이언트에도 있는 명령)
+local function SetMarkerAttrs(b, i)
+	b:SetAttribute("type1", "macro")
+	b:SetAttribute("macrotext1", "/cwm " .. i .. "\n/wm " .. i)
+	b:SetAttribute("type2", "worldmarker")
+	b:SetAttribute("marker2", i)
+	b:SetAttribute("action2", "clear")
+end
+M.SetMarkerAttrs = SetMarkerAttrs
+
 local function MarkerButton(parent, i)
 	local w = WM[i]
 	local b = CreateFrame("Button", "FOALeadMark" .. i, parent, "SecureActionButtonTemplate")
 	b:SetSize(MB, MB)
-	b:RegisterForClicks(GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") and "AnyDown" or "AnyUp")
-	b:SetAttribute("type1", "worldmarker")
-	b:SetAttribute("marker1", i)
-	b:SetAttribute("action1", "set")
-	b:SetAttribute("type2", "worldmarker")
-	b:SetAttribute("marker2", i)
-	b:SetAttribute("action2", "clear")
+	-- 누름 · 뗌 둘 다 받고, 어느 쪽에 실행할지는 누르는 순간의 게임 설정(키 누를 때 실행)으로 블리자드 쪽이 고른다
+	b:RegisterForClicks("AnyUp", "AnyDown")
+	SetMarkerAttrs(b, i)
 	b:SetAttribute("shift-type1", "raidtarget")
 	b:SetAttribute("shift-marker1", w.rt)
 	b:SetAttribute("shift-action1", "toggle")
-	b:SetAttribute("unit", "target")
+	-- unit 은 두지 않는다: 보안 버튼은 unit 이 있는데 그 대상이 없으면 클릭을 통째로 버린다
+	--  (예전엔 unit = target 이라 대상이 없으면 바닥 징표가 안 눌렸다). 머리 징표는 unit 이 없으면 알아서 target.
 	b.hl = Ink:Round(b, "BACKGROUND", true, false)
 	b.hl:SetAllPoints()
 	b.hl:SetVertexColor(1, 1, 1, 0)
@@ -275,7 +285,8 @@ local function MarkerButton(parent, i)
 		self.hl:SetVertexColor(1, 1, 1, 0.08)
 		local k = KeyOf("CLICK FOALeadMark" .. i .. ":LeftButton")
 		Tip(self, "바닥 징표 · " .. w.name, {
-			"왼쪽 클릭: 설치 (바닥을 찍기)", "오른쪽 클릭: 지우기", "Shift+클릭: 대상 머리 징표",
+			M.markersOff and "|cffFF8C7E이 지역은 게임이 바닥 징표를 막아 둬요|r" or "왼쪽 클릭: 설치 (바닥을 찍기 · 이미 있으면 옮기기)",
+			"오른쪽 클릭: 지우기", "Shift+클릭: 대상 머리 징표",
 			k and ("단축키 " .. k) or "단축키: 키 설정 > FOA UI" })
 	end)
 	b:SetScript("OnLeave", function(self) self.hl:SetVertexColor(1, 1, 1, 0); GameTooltip:Hide() end)
@@ -304,7 +315,7 @@ function M:BuildStrip()
 	-- 모두 지우기 (보안)
 	local cl = CreateFrame("Button", "FOALeadMarkClear", s, "SecureActionButtonTemplate")
 	cl:SetSize(MB - 4, MB)
-	cl:RegisterForClicks(GetCVarBool and GetCVarBool("ActionButtonUseKeyDown") and "AnyDown" or "AnyUp")
+	cl:RegisterForClicks("AnyUp", "AnyDown")
 	cl:SetAttribute("type1", "worldmarker")
 	cl:SetAttribute("action1", "clear")
 	cl:SetPoint("LEFT", s, "LEFT", x, 0)
@@ -381,8 +392,13 @@ function M:BuildStrip()
 		t = t + el
 		if t < 0.5 then return end
 		t = 0
+		-- 바닥 징표를 못 쓰는 곳(게임이 꺼 둔 지역)이면 흐리게
+		local okE, en = true, true
+		if IsRaidMarkerSystemEnabled then okE, en = pcall(IsRaidMarkerSystemEnabled) end
+		M.markersOff = okE and plain(en) == false or nil
 		if not IsRaidMarkerActive then return end
 		for i, b in ipairs(s.marks) do
+			b:SetAlpha(M.markersOff and 0.35 or 1)
 			local ok, on = pcall(IsRaidMarkerActive, i)
 			b.dot:SetShown(ok and plain(on) == true)
 		end
@@ -2358,6 +2374,8 @@ function M:BuildRing()
 		b:SetSize(w, h)
 		b:SetPoint("CENTER", ring, "CENTER", x, y)
 		b:RegisterForClicks(keyDown and "AnyDown" or "AnyUp")
+		-- 실행 시점을 등록과 묶어 둔다 (나중에 게임 설정을 바꿔도 원이 먼저 닫혀 클릭이 사라지지 않게)
+		b:SetAttribute("useOnKeyDown", keyDown and true or false)
 		if round then
 			b.hl = b:CreateTexture(nil, "BACKGROUND")
 			b.hl:SetTexture(disc)
@@ -2376,12 +2394,7 @@ function M:BuildRing()
 	for i, wm in ipairs(RING_ORDER) do
 		local a = math.rad(90 - (i - 1) * 45)
 		local b = Secure("FOALeadRingM" .. i, 50, 50, math.cos(a) * RING_R, math.sin(a) * RING_R, true)
-		b:SetAttribute("type1", "worldmarker")
-		b:SetAttribute("marker1", wm)
-		b:SetAttribute("action1", "set")
-		b:SetAttribute("type2", "worldmarker")
-		b:SetAttribute("marker2", wm)
-		b:SetAttribute("action2", "clear")
+		SetMarkerAttrs(b, wm)
 		b.icon = b:CreateTexture(nil, "ARTWORK")
 		b.icon:SetTexture(RT_TEX .. WM[wm].rt)
 		b.icon:SetSize(24, 24)
