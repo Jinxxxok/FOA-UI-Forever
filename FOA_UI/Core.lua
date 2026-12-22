@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.72.2"
+Ink.version = "0.73.0"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -1497,6 +1497,8 @@ local defaults = {
 	autoRepair = true,
 	guildRepair = true,
 	meter = true,
+	autoLog = true,        -- 공격대에 들어가면 게임 전투 기록(/combatlog) · 고급 전투 기록 켜기 (로그 사이트용)
+	autoLogParty = false,  -- 던전에서도
 	threat = true,
 	bossMod = true,
 	npcIcons = true,

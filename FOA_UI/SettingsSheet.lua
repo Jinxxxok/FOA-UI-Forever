@@ -576,6 +576,12 @@ function M:BuildRegistry()
 				{ kind = "seg", key = "meterReset", label = "인스턴스 들어갈 때", desc = "미터기 기록 지우기", dep = "meter",
 					opts = { { "ask", "묻기" }, { "auto", "자동 지우기" }, { "off", "그대로" } }, def = "ask" },
 			} },
+			{ t = "전투 기록", rows = {
+				SW("autoLog", "공격대에서 전투 기록 켜기", "로그 사이트(Warcraft Logs)에 올릴 파일을 게임이 쓰게 (/combatlog · 고급 전투 기록) · 나오면 꺼요"),
+				SW("autoLogParty", "던전에서도 켜기", "5인 던전에서도 같은 기록", { dep = "autoLog" }),
+				{ kind = "action", id = "act:fightlog", label = "FOA 전투 기록", desc = "보스 전투마다 저장한 피해량 · 치유량 요약 (/전투기록)", btn = "기록 보기",
+					fn = function() M:Close(); local L = Ink.modules and Ink.modules.FightLog; if L and L.Toggle then L:Toggle() end end },
+			} },
 			{ t = "알림", rows = {
 				SW("bossMod", "보스 알림", "패턴 타이머 · 경고", { reload = true, hud = { "bossWarn", "bossBars" } }),
 				SW("bossSound", "보스 시전 소리", "블리자드 보스 정보가 없는 던전에서 보스가 기술을 쓸 때 경고음", { dep = "bossMod" }),

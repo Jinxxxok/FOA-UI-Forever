@@ -375,6 +375,10 @@ function M:OpenMenu(owner, f)
 			for _, ch in ipairs(Channels()) do
 				rep:CreateButton(ch[2], function() M:Report(f, ch[1]) end)
 			end
+			root:CreateButton("지난 전투 기록 (보스별 저장)", function()
+				local L = Ink.modules and Ink.modules.FightLog
+				if L and L.Toggle then L:Toggle() end
+			end)
 			root:CreateButton("새 미터기 창 열기", function() M:OpenWindow() end)
 			if f.slot > 1 then root:CreateButton("이 창 닫기", function() M:CloseWindow(f.slot) end) end
 			root:CreateButton("|cffFF6B5E기록 초기화|r", function()
