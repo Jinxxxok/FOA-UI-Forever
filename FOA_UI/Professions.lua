@@ -1,5 +1,5 @@
 -- FOA UI · 전문기술 안내 (포에버 · 전문기술 창 옆)
---  · 지금 숙련 구간에 만들 것 (wowf.io 빠른 레벨링 경로) + 남은 횟수 · 재료(가방에 있는 수) · 예상 재료비(경매장 가격)
+--  · 지금 숙련 구간에 만들 것 (Wowhead 포에버 레벨링 공략 경로) + 남은 횟수 · 재료(가방에 있는 수) · 예상 재료비(경매장 가격)
 --  · 내가 아는 제조법 중 지금 숙련이 오르는 것 (주황 · 노랑)
 --  · 다음 구간들 · 훈련사에게 배울 제조법(훈련사 창을 한 번 열면 비용까지)
 
@@ -238,6 +238,10 @@ local function CraftSpellByName(n)
 		spellByName = {}
 		for sid in pairs(ns.CRAFT_ITEM or {}) do local nm = SpellName(sid); if nm and not spellByName[nm] then spellByName[nm] = sid end end
 		for _, e in pairs(ns.RECIPE_VENDORS or {}) do local nm = SpellName(e[2]); if nm and not spellByName[nm] then spellByName[nm] = e[2] end end
+		-- 경로 자료의 주문 번호 (9번째 칸): 공략 이름 → 주문
+		for _, steps in pairs(ns.PROF_ROUTES or {}) do
+			for _, st in ipairs(steps) do if st[9] and not st[8] and not spellByName[st[3]] then spellByName[st[3]] = st[9] end end
+		end
 	end
 	return spellByName[n]
 end
@@ -851,10 +855,10 @@ local function TrainerSpellByName(prof, n)
 	end
 	return m[n] or nil
 end
-function M.RouteTrainer(prof, craft, src)
+function M.RouteTrainer(prof, craft, src, routeSid)
 	if not (prof and craft and type(src) == "string" and src:find("^교관")) then return end
 	local recs = TrainerRecipesC(prof)
-	local sid = CraftSpellByName(craft)
+	local sid = (routeSid and recs[routeSid]) and routeSid or CraftSpellByName(craft)
 	if not (sid and recs[sid]) then sid = TrainerSpellByName(prof, craft) end
 	local e = sid and recs[sid]
 	if not e then return end
@@ -1331,23 +1335,30 @@ function M:Paint()
 	if cur and not capped then
 		local span = math.max(1, cur[2] - cur[1])
 		local left = math.max(1, math.ceil((cur[2] - math.max(skill, cur[1])) * cur[4] / span))
-		local kr = byName[cur[3]]
-		local csid = (not kr or not kr.link) and CraftSpellByName(cur[3]) or nil
-		local citem = CraftItem(csid) or (not kr and ItemByName(cur[3])) or nil
+		local guide = cur[8]   -- 제작이 아닌 구간 (마법부여 2–20: 녹색 아이템 마력 추출)
+		local kr = (not guide) and byName[cur[3]] or nil
+		local csid = (not guide) and (not kr or not kr.link) and (cur[9] or CraftSpellByName(cur[3])) or nil
+		local citem = CraftItem(csid) or (not kr and not guide and ItemByName(cur[3])) or nil
 		c.k:SetText(string.format("지금 구간  %d → %d", cur[1], cur[2]))
-		c.icon:SetTexture((kr and kr.icon) or (csid and CraftIcon(csid)) or (citem and ItemIcon(citem)) or 134400)
+		c.icon:SetTexture((kr and kr.icon) or (csid and CraftIcon(csid)) or (citem and ItemIcon(citem))
+			or (guide and cur[9] and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(cur[9])) or 134400)
 		c.icon:SetDesaturated(false)
 		TipTarget(c.iconHit, citem, kr and kr.link, (not citem and csid) or nil)
 		c.iconHit.tip = { cur[3], TipKV("이 구간", string.format("숙련도 %d → %d", cur[1], cur[2]), TIP_SOFT, TIP_WHITE) }
+		if cur[7] then c.iconHit.tip[#c.iconHit.tip + 1] = TipT(cur[7], TIP_GOLD) end
 		c.name:SetText(cur[3])
-		c.sub:SetText(string.format("약 %d번 더 만들기", left) .. (kr and kr.avail > 0 and ("  ·  |cff6FD39A지금 %d개 가능|r"):format(kr.avail) or "") .. (kr and "" or "  ·  |cffFFB75A아직 안 배움|r"))
+		if guide then
+			c.sub:SetText(string.format("약 %d번 더", left) .. "  ·  |cffFFD15F마우스를 올리면 설명|r")
+		else
+			c.sub:SetText(string.format("약 %d번 더 만들기", left) .. (kr and kr.avail > 0 and ("  ·  |cff6FD39A지금 %d개 가능|r"):format(kr.avail) or "") .. (kr and "" or "  ·  |cffFFB75A아직 안 배움|r"))
+		end
 		-- 재료: 아는 제조법이면 게임 자료(한 번에 드는 수 × 남은 횟수), 아니면 경로 자료(구간 합계를 남은 비율로)
 		local mats = {}
 		if kr and #kr.reagents > 0 then
 			for _, rg in ipairs(kr.reagents) do mats[#mats + 1] = { RgName(rg), rg.need * left, Count(rg.name, rg.itemID), rg.itemID } end
 		else
 			for _, m in ipairs(cur[5]) do
-				mats[#mats + 1] = { m[1], math.ceil(m[2] * left / math.max(1, cur[4])), Count(m[1]), ItemByName(m[1]), m[3] }
+				mats[#mats + 1] = { m[1], math.ceil(m[2] * left / math.max(1, cur[4])), Count(m[1], m[4]), m[4] or ItemByName(m[1]), m[3] }
 			end
 		end
 		local cost, priced, vendUsed = 0, 0, false
@@ -1380,11 +1391,11 @@ function M:Paint()
 		c.src:SetPoint("TOPRIGHT", -12, -y)
 		-- 훈련사가 가르치는 제조법이면 "교관" 대신 실제 훈련사 (가까운 곳)
 		local rt, rcost
-		if not kr then rt, rcost = M.RouteTrainer(prof, cur[3], cur[6]) end
+		if not kr and not guide then rt, rcost = M.RouteTrainer(prof, cur[3], cur[6], cur[9]) end
 		-- 아직 안 배운 제조법이 상인 판매면: 상인 · 위치 · 값 (누르면 지도)
-		local vx = (not kr) and PickVendor(VendorIndex(name)[cur[3]])
+		local vx = (not kr) and (not guide) and PickVendor(VendorIndex(name)[cur[3]])
 		-- 상인 · 훈련사는 아래 버튼에 이름 · 위치 · 값이 다 나오니 여기선 겹치지 않게 비운다
-		c.src:SetText(kr and "|cff6FD39A배움|r" or ((vx or rt) and "" or ("배우는 곳  " .. (cur[6] or ""))))
+		c.src:SetText(guide and "" or (kr and "|cff6FD39A배움|r" or ((vx or rt) and "" or ("배우는 곳  " .. (cur[6] or "")))))
 		if vx then
 			c.vend.icon:SetTexture(Ink.icon("NpcVendor"))
 			local who, where, price, note = VendorText(vx)
@@ -1913,17 +1924,21 @@ function M:PaintList(p, name, prof, skill, max, route, rkey, known, byName, curI
 		for i = (capped and curI or curI + 1), #route do
 			local s = route[i]
 			if s[4] > 0 then
-				if shown == 0 then head("다음 구간", rkey and ("wowf.io · " .. rkey) or nil) end
+				if shown == 0 then head("다음 구간", rkey and ((ns.PROF_ROUTES_SRC or "wowf.io") .. " 공략 · " .. rkey) or nil) end
 				shown = shown + 1
-				local kr = byName[s[3]]
+				local guide = s[8]
+				local kr = (not guide) and byName[s[3]] or nil
 				local mats = {}
 				for _, m in ipairs(s[5]) do mats[#mats + 1] = m[1] .. " " .. m[2] end
-				local vx = (not kr) and PickVendor(VendorIndex(name)[s[3]])
+				local vx = (not kr) and (not guide) and PickVendor(VendorIndex(name)[s[3]])
 				local rt, rcost
-				if not kr and not vx then rt, rcost = M.RouteTrainer(prof, s[3], s[6]) end
+				if not kr and not vx and not guide then rt, rcost = M.RouteTrainer(prof, s[3], s[6], s[9]) end
 				local tip = { s[3], TipKV("숙련도", s[1] .. " → " .. s[2], TIP_SOFT, TIP_WHITE), TipKV("만들기", s[4] .. "번", TIP_SOFT, TIP_WHITE), TipH("재료 (구간 전체)") }
 				for _, m in ipairs(s[5]) do tip[#tip + 1] = TipKV(m[1], m[2] .. "개" .. (m[3] and m[3] ~= "" and ("  |cff8A9099" .. m[3] .. "|r") or ""), TIP_SOFT, TIP_WHITE) end
-				if kr then
+				if s[7] then tip[#tip + 1] = TipGap(); tip[#tip + 1] = TipT(s[7], TIP_GOLD) end
+				if guide then
+					-- 안내 구간: 배울 곳 없음
+				elseif kr then
 					tip[#tip + 1] = TipH("이미 배운 제조법")
 				elseif vx then
 					local who, where, price, note = VendorText(vx)
@@ -1942,12 +1957,13 @@ function M:PaintList(p, name, prof, skill, max, route, rkey, known, byName, curI
 					tip[#tip + 1] = TipH("배우는 곳")
 					tip[#tip + 1] = TipT(s[6] or "?", TIP_WHITE)
 				end
-				local ssid = (not kr or not kr.link) and CraftSpellByName(s[3]) or nil
-				local sitem = CraftItem(ssid) or (not kr and ItemByName(s[3])) or nil
+				local ssid = (not guide) and (not kr or not kr.link) and (s[9] or CraftSpellByName(s[3])) or nil
+				local sitem = CraftItem(ssid) or (not kr and not guide and ItemByName(s[3])) or nil
 				local sub = string.format("%d → %d  ·  %d번", s[1], s[2], s[4])
 				if rt then sub = Short(21, sub, TrainerName(rt.npc, rt.en)) end
-				row((kr and kr.icon) or (ssid and CraftIcon(ssid)) or (sitem and ItemIcon(sitem)) or 134400, s[3],
-					sub, kr and "|cff6FD39A배움|r" or (rt and (rcost or "훈련사") or (s[6] or "")), nil, tip, false)
+				row((kr and kr.icon) or (ssid and CraftIcon(ssid)) or (sitem and ItemIcon(sitem))
+					or (guide and s[9] and C_Spell and C_Spell.GetSpellTexture and C_Spell.GetSpellTexture(s[9])) or 134400, s[3],
+					sub, guide and "" or (kr and "|cff6FD39A배움|r" or (rt and (rcost or "훈련사") or (s[6] or ""))), nil, tip, false)
 				p.rows[nr].vendor = vx or (rt and { rt.npc, rt.map, rt.x, rt.y, label = "훈련사" }) or nil
 				p.rows[nr].link = kr and kr.link or nil
 				p.rows[nr].item = (not (kr and kr.link)) and sitem or nil
@@ -2035,7 +2051,7 @@ function M:PaintList(p, name, prof, skill, max, route, rkey, known, byName, curI
 	-- 심화 과정이 아직 먼 숙련도면 맨 아래에 (미리 보기)
 	if spec and not specNear then specSection() end
 	p.body:SetHeight(math.max(10, y))
-	p.foot:SetText((route and "빠른 레벨링: wowf.io · " or "") .. "훈련사: AllTheThings" .. (tr and " · 비용 기억됨" or " · 훈련사 창을 열면 비용도"))
+	p.foot:SetText((route and ("빠른 레벨링: " .. (ns.PROF_ROUTES_SRC or "wowf.io") .. " 공략 · ") or "") .. "훈련사: AllTheThings" .. (tr and " · 비용 기억됨" or " · 훈련사 창을 열면 비용도"))
 	M.RetryNames(self)
 end
 

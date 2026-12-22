@@ -154,14 +154,16 @@ local function ViewKey()
 end
 M.ViewKey = ViewKey   -- 0.5티 가이드(T05Guide.lua): 보상 묶음을 이 특성 BIS 로 고른다
 
--- BIS 판 보기: 육성(지금 레벨 최고템) · 던전(레이드 전 공략 BIS · 값 "pve") · 레이드(공격대 공략 BIS) · PvP(명예 · 계급 장비 + PvP 점수)
---  고른 적이 없으면 만렙 전 = 육성, 만렙 = 던전 · 만렙이면 육성 칸 자체가 없다 (예전에 육성을 골라 뒀어도 던전)
+-- BIS 판 보기: 육성(지금 레벨 최고템) · 레이드(공격대 공략 BIS · 레이드 전 아이템도 등급과 같이) · PvP(명예 · 계급 장비 + PvP 점수)
+--  고른 적이 없으면 만렙 전 = 육성, 만렙 = 레이드 · 만렙이면 육성 칸 자체가 없다 (예전에 육성을 골라 뒀어도 레이드)
+--  포에버 0.76.0: "던전"(레이드 전 공략 BIS · 값 "pve") 칸은 레이드 칸에 합쳐서 없앴다 → 예전에 골라 둔 "pve" 도 레이드로
 local function MaxLevel() return (UnitLevel("player") or 60) >= 60 end
 local function BisView()
 	local v = Ink.cdb and Ink.cdb.bisView
 	if v == "lvl" and MaxLevel() then v = nil end
+	if FOREVER and v == "pve" then v = "raid" end
 	if v == "lvl" or v == "pve" or v == "pvp" or v == "raid" then return v end
-	return MaxLevel() and "pve" or "lvl"
+	return MaxLevel() and (FOREVER and "raid" or "pve") or "lvl"
 end
 M.BisView = BisView
 
@@ -6410,8 +6412,8 @@ function M:BuildBisPanel()
 	p.modes = {}
 	-- 본섭은 보기 전환이 없다 (장비 · 준비물만)
 	-- 포에버: 0.5티 (던전 세트 2 연계 퀘스트 가이드 · T05Guide.lua) 는 준비물 앞
-	--  던전 = 레이드 전 공략 BIS (예전 "PvE") · 레이드 = 공격대 공략 BIS
-	local TABS_BIS = FOREVER and { { "gear", "육성", "lvl" }, { "gear", "던전", "pve" }, { "gear", "레이드", "raid" }, { "gear", "PvP", "pvp" }, { "t05", "0.5티" }, { "prep", "준비물" } }
+	--  레이드 = 공격대 공략 BIS (레이드 전 아이템도 등급과 같이 · 예전 "던전" 칸은 0.76.0 에 합침)
+	local TABS_BIS = FOREVER and { { "gear", "육성", "lvl" }, { "gear", "레이드", "raid" }, { "gear", "PvP", "pvp" }, { "t05", "0.5티" }, { "prep", "준비물" } }
 		or { { "gear", "장비" }, { "prep", "준비물" } }
 	local firstOther
 	for i, m in ipairs(TABS_BIS) do
