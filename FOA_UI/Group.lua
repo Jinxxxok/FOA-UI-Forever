@@ -416,6 +416,7 @@ ns.GroupInspectBusy = function() return inspecting ~= nil end
 function M:RunInspect()
 	if inspecting or InCombatLockdown() then return end
 	if ns.LeadInspectBusy and ns.LeadInspectBusy() then return end
+	if ns.GSInspectBusy and ns.GSInspectBusy() then C_Timer.After(2, function() M:RunInspect() end) return end
 	if InspectFrame and InspectFrame:IsShown() then return end
 	for guid, unit in pairs(inspectQueue) do
 		inspectQueue[guid] = nil

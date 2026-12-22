@@ -3,7 +3,7 @@
 ## Notes: FOA (First of All) 통합 UI
 ## Author: hyeokjiny
 ## X-License: GPL-3.0-or-later
-## Version: 0.73.1
+## Version: 0.74.0
 ## SavedVariables: InkUIDB
 ## SavedVariablesPerCharacter: InkUICharDB
 ## IconTexture: Interface\AddOns\FOA_UI\Media\Textures\Logo
@@ -51,6 +51,7 @@ Tracker.lua
 Windows.lua
 Mover.lua
 Character.lua
+GearScore.lua
 Launcher.lua
 Merchant.lua
 Meter.lua

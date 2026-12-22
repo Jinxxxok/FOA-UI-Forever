@@ -894,7 +894,7 @@ end
 function M:RunInspect()
 	if self.inspecting or InCombatLockdown() then return end
 	if InspectFrame and InspectFrame:IsShown() then return end
-	if ns.GroupInspectBusy and ns.GroupInspectBusy() then
+	if (ns.GroupInspectBusy and ns.GroupInspectBusy()) or (ns.GSInspectBusy and ns.GSInspectBusy()) then
 		C_Timer.After(2, function() M:RunInspect() end)
 		return
 	end
