@@ -837,14 +837,16 @@ function M.FacGuide(kind, skey)
 	if my == 1 and d.gh then for inv, id in pairs(d.gh) do g[inv] = id end end
 	for _, a in ipairs(d.alt or {}) do
 		local id = Mine(a[2])
-		if id then alt[#alt + 1] = { a[1], id } end
+		if id then alt[#alt + 1] = { a[1], id, a[3], a[4] } end   -- 3 등급(0 BIS · 1 S+ · 2 S · 3 A · 4 B) · 4 조건 메모
 	end
 	for id, t in pairs(d.src or {}) do local m = Mine(id); if m then src[m] = t end end
+	local gn
+	if d.gn then gn = {}; for id, t in pairs(d.gn) do local m = Mine(id); if m then gn[m] = t end end end
 	-- 레이드 목록의 대체에는 레이드 전 아이템도 섞여 있다 → 레이드 전 목록의 획득처 글을 빈자리에
 	if kind == "raid" and B.specs and B.specs[skey or ""] then
 		for id, t in pairs(B.specs[skey].src or {}) do local m = Mine(id); if m and not src[m] then src[m] = t end end
 	end
-	local v = { from = d.from, stats = d.stats, psrc = d.psrc, esrc = d.esrc, csrc = d.csrc, g = g, alt = alt, src = src, en = d.en, co = d.co }
+	local v = { from = d.from, graded = d.graded, gn = gn, stats = d.stats, psrc = d.psrc, esrc = d.esrc, csrc = d.csrc, g = g, alt = alt, src = src, en = d.en, co = d.co }
 	-- 레이드 목록은 장비만 있다 → 마부 · 소모품 · 능력치 순서는 같은 전문화 준비물 자료(레이드 공략 기준)로
 	--  (이게 없으면 레이드 보기에서 준비물 칸이 "자료 준비 중"으로 비었다)
 	local pre = kind == "raid" and B.specs and B.specs[skey or ""]
@@ -902,6 +904,7 @@ function M:BuildRanksForever()
 	self.spec = spec and { src = (spec.from and spec.from ~= "" and spec.from) or ns.BIS_FOREVER.src, g = spec.g, fo = spec } or nil
 	self.guideBis = (spec and next(spec.g) ~= nil) and true or false   -- 공략이 장비 표를 낸 전문화인지
 	self.isExample = false
+	self.graded = (spec and spec.graded) and true or nil   -- Wowhead 칸별 등급(BIS · S+ · S · A · B)이 있는 보기
 	local per = {}
 	-- 던전 전리품 모음 (아이템 → 어느 던전 몇 넴)
 	local pool, byId = {}, {}
@@ -997,7 +1000,7 @@ function M:BuildRanksForever()
 		for _, r in pairs(self.ranks) do
 			if r.it.inst then
 				local c = self.rankCount[r.it.inst] or { bis = 0, alt = 0 }
-				if r.rank == 0 then c.bis = c.bis + 1 else c.alt = c.alt + 1 end
+				if r.rank == 0 or r.grade == 0 then c.bis = c.bis + 1 else c.alt = c.alt + 1 end
 				self.rankCount[r.it.inst] = c
 			end
 		end
@@ -1017,7 +1020,7 @@ function M:BuildRanksForever()
 		if slot and not Gone(id) then
 			local it = GuideItem(id)
 			it.slot = it.slot or slot
-			self.ranks[id] = { rank = 0, slot = slot, it = it, inv = inv }
+			self.ranks[id] = { rank = 0, slot = slot, it = it, inv = inv, note = spec.gn and spec.gn[id] }
 			bisSlot[slot] = true
 		end
 	end
@@ -1026,10 +1029,10 @@ function M:BuildRanksForever()
 		local slot = INV2EJ[inv]
 		if slot and not self.ranks[id] and not Gone(id) then
 			per[slot] = (per[slot] or 0) + 1
-			if per[slot] <= 3 then
+			if per[slot] <= 3 or (spec.graded and a[3]) then
 				local it = GuideItem(id)
 				it.slot = it.slot or slot
-				self.ranks[id] = { rank = per[slot], slot = slot, it = it, inv = inv }
+				self.ranks[id] = { rank = per[slot], slot = slot, it = it, inv = inv, grade = a[3], note = a[4] }
 			end
 		end
 	end
@@ -1149,6 +1152,7 @@ function M:SourceLabel()
 		if self.guideBis then
 			local fo = self.spec.fo
 			if self.raidView then
+				if self.graded then return "BIS · 등급(S+ · S · A · B): " .. self.spec.src end
 				return "BIS · 대체: " .. self.spec.src .. " + FOA 점수"
 			end
 			local pre = self.raidFallback and " (레이드 공략이 아직 없어 레이드 전 목록)" or " (레이드 전)"
@@ -1162,11 +1166,21 @@ function M:SourceLabel()
 end
 
 -- 순위 글: 최고(BIS)가 1위, 그다음부터 2위 · 3위 · 4위 (예전 "다음 1 · 2순위" 처럼 두 숫자가 섞이지 않게)
+-- 등급 (Wowhead 공략 칸별 표): BiS → BIS · Amazing → S+ · Great → S · Good → A · Optional/Okay → B
+--  (Dungeon.lua 본문 local 이 200개 한도라 표 · 함수는 M 에 둔다)
+M.GRADE_TXT = { [0] = "BIS", "S+", "S", "A", "B" }
+M.GRADE_COL = { [0] = { 1, 0.82, 0.3 }, { 1, 0.45, 0.28 }, { 1, 0.63, 0.22 }, { 0.74, 0.5, 1 }, { 0.42, 0.66, 1 } }
+function M.GradeHex(g)
+	local c = M.GRADE_COL[g] or M.GRADE_COL[4]
+	return string.format("|cff%02x%02x%02x", math.floor(c[1] * 255), math.floor(c[2] * 255), math.floor(c[3] * 255))
+end
 local function RankText(r)
 	if not r then return nil end
 	if r.pvp then return r.rank == 0 and "PvP BIS" or ("PvP " .. (r.rank + 1) .. "위") end
 	if r.lvlMode then return r.rank == 0 and "최고" or ((r.rank + 1) .. "위") end
 	if r.rank == 0 then return "BIS" end
+	if r.grade then return r.grade == 0 and "BIS" or (M.GRADE_TXT[r.grade] .. " 등급") end
+	if r.foa and M.graded then return "FOA 계산" end
 	return (r.rank + 1) .. "위"
 end
 M.RankText = RankText
@@ -1209,6 +1223,23 @@ local function Badge(parent)
 			self.text:SetTextColor(0.05, 0.055, 0.07)
 			self.text:SetText(lv and "최고" or "BIS")
 			self:SetWidth(lv and 36 or 34)
+		elseif r.grade and not r.pvp and not lv then
+			-- 공략 등급: BIS(공동) · S+ · S · A · B (색 = 전설 주황 → 영웅 보라 → 희귀 파랑 순)
+			local g = M.GRADE_COL[r.grade] or M.GRADE_COL[4]
+			self.fill:SetVertexColor(g[1], g[2], g[3], 0.12)
+			self.line:SetVertexColor(g[1], g[2], g[3], 0.8)
+			self.text:SetFont(F.latinB, Ink:BoostSize(10), "")
+			self.text:SetTextColor(g[1], g[2], g[3])
+			self.text:SetText(M.GRADE_TXT[r.grade] or "?")
+			self:SetWidth(34)
+		elseif r.foa and M.graded and not r.pvp and not lv then
+			-- 등급 있는 보기에서 공략 표에 없어 FOA 점수로 채운 칸
+			self.fill:SetVertexColor(1, 1, 1, 0.03)
+			self.line:SetVertexColor(1, 1, 1, 0.25)
+			self.text:SetFont(F.latinB, Ink:BoostSize(9), "")
+			self.text:SetTextColor(C.muted[1], C.muted[2], C.muted[3])
+			self.text:SetText("FOA")
+			self:SetWidth(34)
 		else
 			self.fill:SetVertexColor(a[1], a[2], a[3], 0.06)
 			self.line:SetVertexColor(a[1], a[2], a[3], 0.6)
@@ -3352,7 +3383,7 @@ function M:PaintList(f, data, mode)
 			local nb, na = 0, 0
 			for _, it in ipairs(b.items) do
 				local r = self.ranks[it.id]
-				if r then if r.rank == 0 then nb = nb + 1 else na = na + 1 end end
+				if r then if r.rank == 0 or r.grade == 0 then nb = nb + 1 else na = na + 1 end end
 				if mode == "all" or (mode == "rec" and r) or (mode == "class" and ForMyClass(it)) then list[#list + 1] = it end
 			end
 			table.sort(list, function(x, z)
@@ -3412,7 +3443,7 @@ function M:PaintList(f, data, mode)
 				if cant then sub = sub .. "  |cff8E939B· 내 직업 X|r" end
 				row.sub:SetText(sub)
 				row.badge:Set(r)
-				row.isBis = r and r.rank == 0
+				row.isBis = r and (r.rank == 0 or r.grade == 0)
 				row.hl:SetVertexColor(1, 1, 1, row.isBis and 0.04 or 0)
 				row.bisBd:SetVertexColor(a[1], a[2], a[3], row.isBis and 0.4 or 0)
 				row:SetAlpha((done or cant) and 0.5 or 1)
@@ -6182,9 +6213,21 @@ function M:HookTooltip()
 		tt:AddLine(" ")
 		tt:AddLine("|cffFFF468—|r  |cff8E939BFOA · " .. (UnitClass("player") or "") .. " " .. (specName or "") .. (M.isExample and " · 예시 순위" or "") .. "|r")
 		-- "최고  허리 1위" · "허리 2위" (예전: "다음 1  허리 2순위")
-		local slotRank = ((r.slot == 14 and M.RangedName()) or SLOT_NAME[r.slot] or "") .. " " .. (r.rank + 1) .. "위"
-		tt:AddDoubleLine(r.rank == 0 and ("|cffFFF468" .. RankText(r) .. "|r  " .. slotRank .. (r.foaTop and "  |cff8E939B· FOA 계산|r" or ""))
-			or ("|cffFFF468" .. slotRank .. "|r"), " ", 1, 1, 1)
+		local slotName = (r.slot == 14 and M.RangedName()) or SLOT_NAME[r.slot] or ""
+		local slotRank = slotName .. " " .. (r.rank + 1) .. "위"
+		local left
+		if r.rank == 0 then
+			left = "|cffFFF468" .. RankText(r) .. "|r  " .. slotRank .. (r.foaTop and "  |cff8E939B· FOA 계산|r" or "")
+				.. ((r.note and r.note ~= "") and ("  |cffFFD15F(" .. r.note .. ")|r") or "")
+		elseif r.grade and not r.pvp then
+			-- 공략 등급: "S 등급  손" · 조건이 있으면 "(인간형 상대 BIS)"
+			left = M.GradeHex(r.grade) .. RankText(r) .. "|r  " .. slotName .. ((r.note and r.note ~= "") and ("  |cffFFD15F(" .. r.note .. ")|r") or "")
+		elseif r.foa and M.graded and not r.pvp then
+			left = "|cff8E939BFOA 계산|r  " .. slotName .. "  |cff8E939B(공략 표에 없어 FOA 점수로)|r"
+		else
+			left = "|cffFFF468" .. slotRank .. "|r"
+		end
+		tt:AddDoubleLine(left, " ", 1, 1, 1)
 		Ink.TipLine(tt, "|cff9EA3AB획득|r  " .. (M:SourceText(r.it) or ""), 1, 1, 1)
 	end)
 end
@@ -7208,6 +7251,7 @@ function M:PaintBis()
 		or pvpView and "마우스를 올리면 툴팁 · 획득처\nPvP 점수: 직업마다 PvP 공략의 능력치 순서로 FOA가 계산해요"
 		or (self.levelMode and "마우스를 올리면 툴팁 · 획득처\n제작템은 클릭하면 제조법 상인 위치를 지도에 찍어요"
 		or (self.guideBis == false and "마우스를 올리면 툴팁 · 획득처\n공략 BIS가 없는 전문화라 BIS · 대체 모두 FOA 점수로 골랐어요"
+		or (self.raidView and self.graded) and "등급 = Wowhead 공략: BiS → BIS · Amazing → S+ · Great → S · Good → A · Optional → B\n티어 1 세트는 보스가 주는 징표로 바꿔 받아요"
 		or self.raidView and "마우스를 올리면 툴팁 · 획득처\n티어 1 세트는 보스가 주는 징표로 바꿔 받아요"
 		or "마우스를 올리면 툴팁 · 획득처\n대체템은 BIS 장비의 능력치 비중으로 FOA가 고른 거예요")))
 	for _, list in pairs(bySlot) do table.sort(list, function(a, b) return a.rank < b.rank end) end
@@ -7223,7 +7267,7 @@ function M:PaintBis()
 		local list = bySlot[b.ej]
 		local a = C.accent
 		if self.levelMode then r = nil; for _, x in ipairs(list or {}) do if x.it.id == id and x.rank == 0 then r = x end end end
-		if r and r.rank == 0 then
+		if r and (r.rank == 0 or (r.grade == 0 and not self.levelMode)) then
 			wornBis = wornBis + 1
 			b.dot:SetVertexColor(C.green[1], C.green[2], C.green[3], 1)
 			b.dot:Show()
@@ -7290,11 +7334,13 @@ function M:PaintBis()
 			local nm = ns.BIS_FOREVER and ns.BIS_FOREVER.nm
 			row.name:SetText(it.name or bName or (nm and nm[it.id]) or "불러오는 중…")
 			row.name:SetTextColor(q[1], q[2], q[3])
-			row.src:SetText(self:SourceText(it))
+			row.src:SetText((r.note and r.note ~= "" and ((r.rank == 0 and "|cffFFD15F" or M.GradeHex(r.grade or 4)) .. r.note .. "|r · ") or "") .. (self:SourceText(it) or ""))
 			local isBis = r.rank == 0
-			row.badge:SetShown(isBis)
-			if isBis then row.badge:Set(r) end
-			row.rank:SetShown(not isBis)
+			-- 등급 있는 보기: 줄마다 등급 배지 (BIS · S+ · S · A · B · FOA) · 그 밖은 BIS 배지 + 순위 숫자
+			local showBadge = isBis or (r.grade ~= nil and not r.pvp and not r.lvlMode) or (self.graded and r.foa and not r.pvp and not r.lvlMode)
+			row.badge:SetShown(showBadge)
+			if showBadge then row.badge:Set(r) end
+			row.rank:SetShown(not showBadge)
 			row.rank:SetText(r.rank + 1)   -- 최고(배지)가 1위 · 그다음 2 · 3 · 4
 			row.bg:SetVertexColor(isBis and a[1] or 1, isBis and a[2] or 1, isBis and a[3] or 1, isBis and 0.06 or 0.025)
 			-- 내 장비: 이 칸에 착용 중 · 다른 칸(반지 · 장신구 · 주장비)에 착용 중 · 가방 · 은행
