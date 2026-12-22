@@ -554,6 +554,21 @@ local function FactionName(id)
 		if ok and type(n) == "string" and n ~= "" then return n end
 	end
 end
+-- 공격대 보스 NPC(같은 전투의 다른 NPC 포함) → 게임 자료의 전투 이름 (야생왕 NPC 이름은 "발드루스 블랙쏜" 등이라)
+function M.RaidBossByNpc()
+	if M.raidBossByNpc then return M.raidBossByNpc end
+	local t = {}
+	for _, d in ipairs(ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}) do
+		for _, b in ipairs(d.bosses or {}) do
+			if b[6] and b[3] and b[3] > 0 then
+				t[b[3]] = b[1]
+				for _, a in ipairs(type(b[7]) == "table" and b[7] or {}) do t[a] = b[1] end
+			end
+		end
+	end
+	M.raidBossByNpc = t
+	return t
+end
 local function TokenName(kind, id, en)
 	id = tonumber(id)
 	local ok, t = pcall(function()
@@ -698,13 +713,35 @@ function M.RaidCrit(d)
 	M.raidCrit[d.key] = c
 	return c
 end
+-- 업적 조건 ↔ 보스: NPC 번호(같은 전투의 다른 NPC 포함) → 전투 번호 → 이름이 같은 것
+--  순서로 맞추지 않는다: 게임이 주는 조건 순서가 공략 · Wowhead 순서와 달라 이름이 겹치고 빠졌다 (0.72.2 전)
 function M.RaidCritFor(d, bi, b)
 	local c = M.RaidCrit(d)
 	if not c then return nil end
-	if b[3] and b[3] > 0 then
-		for _, e in ipairs(c) do if e.type == 0 and e.asset == b[3] then return e end end
+	local ids = {}
+	if b[3] and b[3] > 0 then ids[b[3]] = true end
+	if type(b[7]) == "table" then for _, a in ipairs(b[7]) do ids[a] = true end end
+	for _, e in ipairs(c) do if e.type == 0 and ids[e.asset] then return e end end
+	if b[6] then
+		for _, e in ipairs(c) do if e.type ~= 0 and e.asset == b[6] then return e end end
 	end
-	return c[bi]
+	for _, e in ipairs(c) do if e.name and (e.name == b[1] or e.name == b[5]) then return e end end
+	return nil
+end
+
+-- 같은 전투의 다른 NPC → { 공격대, 보스 줄 NPC } (자료 7번째 칸)
+function M.RaidNpcAlias()
+	if M.raidNpcAlias then return M.raidNpcAlias end
+	local t = {}
+	for _, d in ipairs(ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}) do
+		for _, b in ipairs(d.bosses or {}) do
+			if type(b[7]) == "table" and b[3] and b[3] > 0 then
+				for _, a in ipairs(b[7]) do t[a] = { d.key, b[3] } end
+			end
+		end
+	end
+	M.raidNpcAlias = t
+	return t
 end
 
 ForeverScan = function(key, quiet)
@@ -747,15 +784,17 @@ ForeverScan = function(key, quiet)
 	end
 	for bi, b in ipairs(d.bosses) do
 		local boss = { index = bi, name = b[1], npc = b[3], rare = (b[4] or 0) >= 1, kind = b[4], en = b[5], items = {} }
+		-- 공격대: 자료에 전투 번호가 있으면 이름 · 번호는 자료(게임 자료의 한국어 전투 이름)가 정답
+		if b[6] then boss.enc, boss.encAsset, boss.fixed = b[6], b[6], true end
 		-- 공격대: 업적 조건의 게임 언어 이름 · 처치 NPC(자료에 NPC 번호가 없는 보스) · 전투 번호
 		if d.ach then
 			local ce = M.RaidCritFor(d, bi, b)
-			if ce and ce.name then boss.name = ce.name end
+			if ce and ce.name and not boss.fixed then boss.name = ce.name end
 			if ce and ce.type == 0 and type(ce.asset) == "number" and ce.asset > 0 and (b[3] or 0) <= 0 then
 				M.raidAlias = M.raidAlias or {}
 				M.raidAlias[ce.asset] = { key, b[3] }
 			end
-			if ce and ce.type and ce.type ~= 0 then boss.encAsset = ce.asset end
+			if ce and ce.type and ce.type ~= 0 and not boss.encAsset then boss.encAsset = ce.asset end
 		end
 		-- 자료 전리품 + 게임 안에서 그 보스에게서 주운 장비
 		AddItems(boss, Merge(b[2], seen and b[3] and seen[b[3]]), bi, b[1])
@@ -1336,6 +1375,10 @@ local function NpcName(id)
 	end
 end
 local function BossName(b)
+	-- 공격대 보스는 자료의 전투 이름 (예: 야생왕의 NPC 이름은 "발드루스 블랙쏜", 대대 · 의회는 여럿이 싸움)
+	if b.fixed and b.name then return b.name end
+	local rb = type(b.npc) == "number" and M.RaidBossByNpc()[b.npc]
+	if rb then return rb end
 	return NpcName(b.npc) or b.name
 end
 M.BossName = BossName
@@ -2271,6 +2314,8 @@ function M:LearnHere(unit)
 	if type(guid) ~= "string" then return end
 	local npc = tonumber((select(6, strsplit("-", guid))))
 	if not npc then return end
+	local na = M.RaidNpcAlias()[npc]
+	if na then npc = na[2] end
 	if not bossOwner then
 		bossOwner = {}
 		for _, d in ipairs(ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}) do
@@ -2427,6 +2472,8 @@ function M:SeeBoss(unit)
 	if type(guid) ~= "string" then return end
 	local npc = tonumber((select(6, strsplit("-", guid))))
 	if not npc then return end
+	local na = M.RaidNpcAlias()[npc]
+	if na then npc = na[2] end
 	if not bossOwner then
 		bossOwner = {}
 		for _, d in ipairs(ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}) do
@@ -5830,10 +5877,16 @@ end
 -- 전투 → 보스 자리 번호 (자료 NPC 또는 음수 자리 번호)
 function M:RaidMatch(key, name, encID)
 	encID = plain(encID)
-	local el = Ink.db and Ink.db.encLearn and encID and Ink.db.encLearn[encID]
-	if el and el[1] == key then return el[2] end
 	local data = self:Scan(key, true)
 	if not data then return end
+	-- 자료의 전투 번호가 정답
+	if type(encID) == "number" then
+		for _, b in ipairs(data.bosses) do if b.enc and b.enc == encID then return b.npc end end
+	end
+	local el = Ink.db and Ink.db.encLearn and encID and Ink.db.encLearn[encID]
+	if el and el[1] == key then
+		for _, b in ipairs(data.bosses) do if b.npc == el[2] then return el[2] end end
+	end
 	local n = NormName(name)
 	local best
 	for _, b in ipairs(data.bosses) do
@@ -6003,7 +6056,9 @@ function M:CheckLoot()
 				if gkind ~= "GameObject" and oid and boss[oid] == key then
 					rowId = oid
 				elseif gkind ~= "GameObject" and oid then
-					rowId = alias and alias[oid]
+					local na = M.RaidNpcAlias()[oid]
+					if na and na[1] == key then rowId = na[2] end
+					rowId = rowId or (alias and alias[oid])
 					local ra = not rowId and M.raidAlias and M.raidAlias[oid]
 					if ra and ra[1] == key then rowId = ra[2] end
 				end
@@ -6081,6 +6136,8 @@ function M:CheckDead(unit)
 	if type(guid) ~= "string" then return end
 	local npc = tonumber((select(6, strsplit("-", guid))))
 	if not npc then return end
+	local na = M.RaidNpcAlias()[npc]
+	if na and na[1] == key then npc = na[2] end
 	local d = FLoot(key)
 	for _, b in ipairs(d and d.bosses or {}) do
 		if b[3] == npc then return self:MarkKill(key, npc) end
@@ -7436,8 +7493,42 @@ function M:SetTest(on)
 end
 
 -------------------------------------------------------------------------------
+-- 0.72.2: 공격대 보스 자리를 음수 번호 · 업적 조건 순서로 맞추던 때 잘못 배운 것 지우기 (한 번 · 캐릭터 처치 기록은 캐릭터마다)
+function M.FixRaidLearn()
+	local raids = {}
+	for _, d in ipairs(ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}) do
+		if d.raid and d.learn then
+			local ok = {}
+			for _, b in ipairs(d.bosses or {}) do if b[3] then ok[b[3]] = true end end
+			raids[d.key] = ok
+		end
+	end
+	local db, cdb = Ink.db, Ink.cdb
+	if db and not db.raidFix0722 then
+		db.raidFix0722 = true
+		for e, v in pairs(db.encLearn or {}) do
+			if type(v) == "table" and raids[v[1]] then db.encLearn[e] = nil end
+		end
+		for key, ok in pairs(raids) do
+			local al = db.bossAlias and db.bossAlias[key]
+			for oid, rid in pairs(al or {}) do if not ok[rid] then al[oid] = nil end end
+			local ls = db.lootSeen and db.lootSeen[key]
+			for rid in pairs(ls or {}) do if type(rid) == "number" and not ok[rid] then ls[rid] = nil end end
+		end
+		M.cache = {}
+	end
+	if cdb and not cdb.raidFix0722 then
+		cdb.raidFix0722 = true
+		for key, ok in pairs(raids) do
+			local k = cdb.dKills and cdb.dKills[key]
+			for n in pairs(k or {}) do if type(n) == "number" and not ok[n] then k[n] = nil end end
+		end
+	end
+end
+
 function M:Init()
 	if Ink.db.dungeon == false then return end
+	pcall(M.FixRaidLearn)
 	if FOREVER then
 		-- 포에버: 던전 도감이 없어서 지도 옆 전리품 칸은 끄고, 캐릭터 창 BIS 탭(공략 BIS · 준비물)만
 		if not ns.BIS_FOREVER then return end
