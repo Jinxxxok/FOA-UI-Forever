@@ -583,7 +583,8 @@ function M:BuildRegistry()
 					fn = function() M:Close(); local L = Ink.modules and Ink.modules.FightLog; if L and L.Toggle then L:Toggle() end end },
 			} },
 			{ t = "알림", rows = {
-				SW("bossMod", "보스 알림", "패턴 타이머 · 경고", { reload = true, hud = { "bossWarn", "bossBars" } }),
+				SW("bossMod", "보스 알림", "패턴 타이머 · 경고", { reload = true, hud = { "bossWarn", "bossBars", "bossDebuffs" } }),
+				SW("bossDebuffs", "보스 디버프 대상", "보스 전투 중 공대원에게 붙은 주요 디버프(공격대 창에 뜨는 것) · 누가 걸렸는지 아이콘 · 이름 · 남은 시간 · 나면 붉게", { dep = "bossMod" }),
 				SW("bossSound", "보스 시전 소리", "블리자드 보스 정보가 없는 던전에서 보스가 기술을 쓸 때 경고음", { dep = "bossMod" }),
 				SW("bossTarget", "보스 시전 대상", "보스가 기술을 쓰는 동안 그 대상(예: 오닉시아 화염구)을 경고 아래에 · 나면 붉은 빛", { dep = "bossMod" }),
 				SW("bossBreath", "오닉시아 깊은 숨결", "\"숨을 크게 들이쉽니다\" 문구가 뜨는 순간 큰 경고 · 경고음 두 번 · 화면 가장자리 주황빛", { dep = "bossMod" }),

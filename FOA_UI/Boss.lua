@@ -246,8 +246,9 @@ end
 --  치명적 · 나 여부는 전투 중 비공개 참/거짓일 수 있어 빨강 층을 따로 두고 SetAlphaFromBoolean 으로 켠다
 --  새 경고가 맨 위, 아래로 8 간격으로 쌓인다 (최대 3줄)
 -------------------------------------------------------------------------------
-local WARN_W, WARN_GAP = 480, 8
-local WARN_H_BIG, WARN_H = 60, 48
+-- 0.73.1: 띠를 줄였다 (480 · 60/48 → 400 · 50/40) · 기본 자리는 화면 가운데 (예전엔 폭을 줄이며 x 를 안 고쳐 왼쪽으로 110 치우쳤다)
+local WARN_W, WARN_GAP = 400, 6
+local WARN_H_BIG, WARN_H = 50, 40
 local RED = { 1, 0.42, 0.37 }            -- FF6B5E
 local RED_TXT = { 1, 0.55, 0.49 }        -- FF8C7E (남은 초)
 local RED_SUB = { 1, 0.72, 0.68 }        -- FFB8AE (치명적 설명 줄)
@@ -299,8 +300,8 @@ local function NewWarn(parent)
 
 	-- 아이콘 (둥근 마스크)
 	w.icon = w:CreateTexture(nil, "ARTWORK")
-	w.icon:SetSize(32, 32)
-	w.icon:SetPoint("LEFT", 10, 1)
+	w.icon:SetSize(26, 26)
+	w.icon:SetPoint("LEFT", 9, 1)
 	w.icon:SetTexCoord(0.08, 0.92, 0.08, 0.92)
 	local m = w:CreateMaskTexture()
 	m:SetTexture(Ink.tex.mask, "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
@@ -308,24 +309,24 @@ local function NewWarn(parent)
 	w.icon:AddMaskTexture(m)
 
 	-- 남은 초 (금색 · 빨강 층 둘: 치명적 / 나)
-	w.time = Ink:Text(w, F.latinB, 19, C.gold, "RIGHT")
-	w.time:SetPoint("RIGHT", -16, 1)
-	w.time:SetWidth(60)
-	w.timeD = Ink:Text(w, F.latinB, 19, RED_TXT, "RIGHT")
+	w.time = Ink:Text(w, F.latinB, 16, C.gold, "RIGHT")
+	w.time:SetPoint("RIGHT", -13, 1)
+	w.time:SetWidth(50)
+	w.timeD = Ink:Text(w, F.latinB, 16, RED_TXT, "RIGHT")
 	w.timeD:SetAllPoints(w.time)
-	w.timeM = Ink:Text(w, F.latinB, 19, RED_TXT, "RIGHT")
+	w.timeM = Ink:Text(w, F.latinB, 16, RED_TXT, "RIGHT")
 	w.timeM:SetAllPoints(w.time)
 	w.timeD:SetAlpha(0); w.timeM:SetAlpha(0)
 
 	-- 제목 · 설명 줄
-	w.text = Ink:Text(w, F.bold, 17, C.text, "LEFT")
+	w.text = Ink:Text(w, F.bold, 15, C.text, "LEFT")
 	w.text:SetShadowOffset(1, -1)
-	w.tag = Ink:Text(w, F.semi, 12, C.gold, "LEFT")
+	w.tag = Ink:Text(w, F.semi, 11, C.gold, "LEFT")
 	w.tag:Hide()
 
 	-- 대상 칩: ( 대상  이름 ) 나
 	local chip = CreateFrame("Frame", nil, w)
-	chip:SetSize(10, 22)
+	chip:SetSize(10, 20)
 	chip.bg = Ink:Round(chip, "BACKGROUND", true)
 	chip.bg:SetVertexColor(1, 1, 1, 0.07)
 	chip.bgR = Ink:Round(chip, "BACKGROUND", true, false, 1)
@@ -334,7 +335,7 @@ local function NewWarn(parent)
 	chip.lbl = Ink:Text(chip, F.semi, 11, C.soft, "LEFT")
 	chip.lbl:SetText("대상")
 	chip.lbl:SetPoint("LEFT", chip, "LEFT", 8, 0)
-	chip.name = Ink:Text(chip, F.bold, 14, C.text, "LEFT")
+	chip.name = Ink:Text(chip, F.bold, 13, C.text, "LEFT")
 	chip.name:SetPoint("LEFT", chip.lbl, "RIGHT", 6, 0)
 	chip.bg:SetPoint("TOPLEFT", chip, "TOPLEFT", 0, 0)
 	chip.bg:SetPoint("BOTTOMLEFT", chip, "BOTTOMLEFT", 0, 0)
@@ -407,15 +408,15 @@ local function WarnLayout(w, big, hasTag, noIcon)
 	local h = big and WARN_H_BIG or WARN_H
 	w.h = h
 	w:SetHeight(h)
-	local isz = big and 40 or 32
+	local isz = big and 32 or 26
 	if noIcon then w.icon:SetSize(1, isz) else w.icon:SetSize(isz, isz) end
 	w.icon:SetShown(not noIcon)
-	local tsz = Ink:BoostSize(big and 21 or 17)
+	local tsz = Ink:BoostSize(big and 18 or 15)
 	w.text:SetFont(F.bold, tsz, "")
-	local nsz = Ink:BoostSize(big and 24 or 19)
+	local nsz = Ink:BoostSize(big and 20 or 16)
 	for _, t in ipairs({ w.time, w.timeD, w.timeM }) do t:SetFont(F.latinB, nsz, "") end
 	w.bar:SetHeight(big and 3 or 2)
-	local gap = noIcon and 4 or 12
+	local gap = noIcon and 4 or 10
 	w.text:ClearAllPoints()
 	w.tag:ClearAllPoints()
 	if hasTag then
@@ -440,7 +441,138 @@ function M:BuildWarnings()
 		self.warns[i] = w
 	end
 	self.warnIdx = 0
-	Ink:Movable("bossWarn", "보스 경고", f, "center", 610, 220)
+	Ink:Movable("bossWarn", "보스 경고", f, "center", 960 - WARN_W / 2, 220)
+end
+
+-------------------------------------------------------------------------------
+-- 보스 디버프 대상 (DBM 의 "징표 대상: A, B" 같은 것)
+--  보스 전투 중 공격대원에게 붙은, 게임이 "전투 중 공격대 창에 보여 줄" 해로운 효과(HARMFUL|RAID_IN_COMBAT)를
+--  누가 걸렸는지 아이콘 · 이름 · 남은 시간으로 경고 띠 오른쪽에. 나면 붉은 테두리.
+--  전투 중 오라 정보는 비공개라 무슨 기술인지 골라내지는 못하고 아이콘을 그대로 보여 준다 (달 징표 · 암영 징표처럼 아이콘으로 구분)
+--  게임이 아예 숨기는 효과(개인 오라)는 애드온에 안 보여서 여기 안 나온다
+-------------------------------------------------------------------------------
+local DEB_ROWS, DEB_W, DEB_H = 8, 190, 22
+function M:BuildDebuffs()
+	local f = CreateFrame("Frame", "FOABossDebuffs", Ink.root)
+	f:SetSize(DEB_W, 18 + DEB_ROWS * (DEB_H + 3))
+	f:SetFrameStrata("HIGH")
+	f.head = Ink:Text(f, F.semi, 11, C.gold, "LEFT")
+	f.head:SetPoint("TOPLEFT", 4, 0)
+	f.rows = {}
+	for i = 1, DEB_ROWS do
+		local r = CreateFrame("Frame", nil, f)
+		r:SetSize(DEB_W, DEB_H)
+		r:SetPoint("TOPLEFT", 0, -16 - (i - 1) * (DEB_H + 3))
+		r.bg = Ink:Round(r, "BACKGROUND", true, false)
+		r.bg:SetAllPoints()
+		r.bg:SetVertexColor(12 / 255, 13 / 255, 17 / 255, 0.82)
+		r.me = Ink:Round(r, "BORDER", true, true)
+		r.me:SetAllPoints()
+		r.me:SetVertexColor(RED[1], RED[2], RED[3], 0.85)
+		r.me:SetAlpha(0)
+		r.icons = {}
+		for j = 1, 2 do
+			local ic = r:CreateTexture(nil, "ARTWORK")
+			ic:SetSize(DEB_H - 4, DEB_H - 4)
+			ic:SetPoint("LEFT", 2 + (j - 1) * (DEB_H - 2), 0)
+			ic:SetTexCoord(0.08, 0.92, 0.08, 0.92)
+			r.icons[j] = ic
+		end
+		r.cd = CreateFrame("Cooldown", nil, r, "CooldownFrameTemplate")
+		r.cd:SetAllPoints(r.icons[1])
+		if r.cd.SetHideCountdownNumbers then r.cd:SetHideCountdownNumbers(true) end
+		if r.cd.SetDrawEdge then r.cd:SetDrawEdge(false) end
+		r.name = Ink:Text(r, F.semi, 12, C.text, "LEFT")
+		r.name:SetPoint("LEFT", r.icons[1], "RIGHT", 6, 0)
+		r.name:SetPoint("RIGHT", -6, 0)
+		r.name:SetWordWrap(false)
+		r:Hide()
+		f.rows[i] = r
+	end
+	f:Hide()
+	Ink:Movable("bossDebuffs", "디버프 대상", f, "center", 960 + WARN_W / 2 + 12, 220)
+	self.debFrame = f
+end
+
+local function GroupUnits()
+	local t = {}
+	if IsInRaid() then
+		for i = 1, (GetNumGroupMembers() or 0) do t[#t + 1] = "raid" .. i end
+	else
+		t[1] = "player"
+		for i = 1, 4 do t[#t + 1] = "party" .. i end
+	end
+	return t
+end
+
+function M:PaintDebuffRow(r, unit, list)
+	for j = 1, 2 do
+		local d, ic = list[j], r.icons[j]
+		if d then pcall(ic.SetTexture, ic, d.icon); ic:Show() else ic:Hide() end
+	end
+	r.name:ClearAllPoints()
+	r.name:SetPoint("LEFT", list[2] and r.icons[2] or r.icons[1], "RIGHT", 6, 0)
+	r.name:SetPoint("RIGHT", -6, 0)
+	local id = list[1] and list[1].auraInstanceID
+	local dur = id and C_UnitAuras and C_UnitAuras.GetAuraDuration and select(2, pcall(C_UnitAuras.GetAuraDuration, unit, id))
+	if type(dur) ~= "nil" and r.cd.SetCooldownFromDurationObject and pcall(r.cd.SetCooldownFromDurationObject, r.cd, dur) then
+		r.cd:Show()
+	else
+		r.cd:Hide()
+	end
+	pcall(r.name.SetText, r.name, (UnitName(unit)))
+	local okC, _, cls = pcall(UnitClass, unit)
+	local cc = okC and plain(cls) and RAID_CLASS_COLORS and RAID_CLASS_COLORS[cls]
+	if cc then r.name:SetTextColor(cc.r, cc.g, cc.b) else r.name:SetTextColor(C.text[1], C.text[2], C.text[3]) end
+	local okM, me = pcall(UnitIsUnit, unit, "player")
+	BoolAlpha(r.me, okM and me or nil, 1, 0)
+	r:Show()
+end
+
+function M:ScanDebuffs()
+	local f = self.debFrame
+	if not f then return end
+	if self.testing then return end
+	if not self.inEncounter or Ink.db.bossDebuffs == false or not ns.ReadAuras then f:Hide(); return end
+	local n = 0
+	for _, u in ipairs(GroupUnits()) do
+		if n >= DEB_ROWS then break end
+		if UnitExists(u) then
+			local list = ns.ReadAuras(u, "HARMFUL|RAID_IN_COMBAT", 2)
+			if type(list) == "table" and list[1] then
+				n = n + 1
+				pcall(self.PaintDebuffRow, self, f.rows[n], u, list)
+			end
+		end
+	end
+	for i = n + 1, DEB_ROWS do f.rows[i]:Hide() end
+	f.head:SetText("디버프 대상 · " .. n .. "명")
+	f:SetShown(n > 0)
+end
+
+-- 편집 모드 미리 보기
+function M:FakeDebuffs(on)
+	local f = self.debFrame
+	if not f then return end
+	if not on then f:Hide(); return end
+	local _, cls = UnitClass("player")
+	local names = { { UnitName("player"), cls, true }, { "새법사", "MAGE" }, { "달빛아래", "DRUID" } }
+	for i, r in ipairs(f.rows) do
+		local x = names[i]
+		if x then
+			r.icons[1]:SetTexture(136096); r.icons[1]:Show(); r.icons[2]:Hide()
+			r.cd:Hide()
+			r.name:SetText(x[1])
+			local cc = RAID_CLASS_COLORS and RAID_CLASS_COLORS[x[2]]
+			if cc then r.name:SetTextColor(cc.r, cc.g, cc.b) end
+			r.me:SetAlpha(x[3] and 1 or 0)
+			r:Show()
+		else
+			r:Hide()
+		end
+	end
+	f.head:SetText("디버프 대상 · 3명")
+	f:Show()
 end
 
 -- 보이는 경고를 새것부터 위에서 아래로 쌓는다
@@ -577,6 +709,7 @@ function M:SetTest(on)
 	self.testing = on
 	if not self.bars then return end
 	if on then
+		pcall(M.FakeDebuffs, M, true)
 		M.fakeStart = GetTime()
 		local i = 0
 		Ink:Loop("bossTest", function()
@@ -595,6 +728,7 @@ function M:SetTest(on)
 	else
 		Ink:Loop("bossTest", nil)
 		M.testNext = nil
+		pcall(M.FakeDebuffs, M, false)
 		-- 테스트 경고 문구도 바로 치운다
 		for _, w in ipairs(self.warns or {}) do w.pop:Stop(); w:Hide() end
 	end
@@ -893,6 +1027,8 @@ function M:FallbackEvent(event, a1, a2, a3)
 	elseif event == "ENCOUNTER_START" then
 		self.blizzActive = nil
 		self.pullAt = GetTime()
+		self.inEncounter = true
+		self.debDirty = true
 		if self:FallbackOn() and type(a2) == "string" then
 			self:ShowWarning({ duration = 2.5, noIcon = true, tag = "보스 전투 시작" }, a2)
 		end
@@ -902,9 +1038,13 @@ function M:FallbackEvent(event, a1, a2, a3)
 		self:ScanBoss("target")
 	elseif event == "ENCOUNTER_END" then
 		self.blizzActive = nil
+		self.inEncounter = nil
+		if self.debFrame and not self.testing then self.debFrame:Hide() end
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		self.blizzActive = nil
 		self.bossNames = nil
+		self.inEncounter = nil
+		if self.debFrame and not self.testing then self.debFrame:Hide() end
 	end
 end
 
@@ -916,6 +1056,7 @@ function M:Init()
 	if not TL or not WR then
 		-- 블리자드 보스 기능이 없는 클라이언트: 경고 문구만 FOA 가 직접
 		self:BuildWarnings()
+		self:BuildDebuffs()
 		local e = CreateFrame("Frame")
 		self:InitFallback(e)
 		e:SetScript("OnEvent", function(_, event, a1, a2, a3) pcall(M.FallbackEvent, M, event, a1, a2, a3) end)
@@ -928,17 +1069,22 @@ function M:Init()
 	end
 	self:BuildBars()
 	self:BuildWarnings()
+	self:BuildDebuffs()
 	self:HideBlizzard()
 
 	local e = CreateFrame("Frame")
 	for _, ev in ipairs({ "ENCOUNTER_TIMELINE_EVENT_ADDED", "ENCOUNTER_TIMELINE_EVENT_REMOVED",
 		"ENCOUNTER_TIMELINE_EVENT_STATE_CHANGED", "ENCOUNTER_TIMELINE_EVENT_TRACK_CHANGED",
 		"ENCOUNTER_TIMELINE_EVENT_COLOR_CHANGED", "ENCOUNTER_TIMELINE_VIEW_ACTIVATED",
-		"ENCOUNTER_WARNING", "PLAYER_ENTERING_WORLD", "ENCOUNTER_START", "ENCOUNTER_END" }) do
+		"ENCOUNTER_WARNING", "PLAYER_ENTERING_WORLD", "ENCOUNTER_START", "ENCOUNTER_END", "UNIT_AURA" }) do
 		pcall(e.RegisterEvent, e, ev)
 	end
 	self:InitFallback(e)
 	e:SetScript("OnEvent", function(_, event, a1, a2, a3)
+		if event == "UNIT_AURA" then
+			if M.inEncounter then M.debDirty = true end
+			return
+		end
 		pcall(M.FallbackEvent, M, event, a1, a2, a3)
 		if event:find("^UNIT_SPELLCAST") or event:find("EMOTE") or event == "PLAYER_REGEN_DISABLED" then return end
 		if event == "ENCOUNTER_WARNING" then
@@ -958,6 +1104,7 @@ function M:Init()
 		t = t + el
 		if t < 0.1 then return end
 		t = 0
+		if M.debDirty then M.debDirty = nil; pcall(M.ScanDebuffs, M) end
 		if not M.testing then
 			M:UpdateBars(M.dirty)
 			M.dirty = nil
