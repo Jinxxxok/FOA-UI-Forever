@@ -1351,6 +1351,8 @@ end
 --  누르면 지도 옆 전리품 칸이 그 던전으로, 오른쪽 클릭은 이 지도에만 길 표시
 -------------------------------------------------------------------------------
 local PORTAL_TEX = "Interface\\AddOns\\FOA_UI\\Media\\Textures\\Portal"
+local RAID_TEX = "Interface\\AddOns\\FOA_UI\\Media\\Textures\\RaidDoor"   -- 레이드 입구 = 초록 문
+local RAID_COL = { 0.36, 0.86, 0.52 }
 -- 자료에 없는 입구 (지역 지도 좌표)
 local EXTRA_ENTR = {
 	thanes = { { 1455, 43.6, 51.7 } },
@@ -1361,6 +1363,15 @@ local EXTRA_ENTR = {
 	ubrs = { { 1427, 34.8, 85.3 }, { 1428, 29.4, 37.6 } },
 	-- 검은아귀 요새: 아즈샤라 굴 입구 + 굴 안쪽 실제 입구(여름숲 지도)
 	blackmaw = { { 1452, 66.6, 84.4 } },
+	-- 레이드 (Icy Veins 포에버 레이드 안내 /way 좌표 · 2482 = 하이잘 산)
+	hyjal = { { 2482, 89.81, 32.68, "영원의 정상 북동쪽" } },
+	barrow = { { 2482, 68.87, 62.47, "하이잘 입구 · 오염된 산기슭 북쪽 비탈 위" },
+		{ 1452, 49.79, 47.16, "여름숲 입구 · 켈테릴 호수 남쪽 폐허 안" } },
+}
+-- 입구 표시에 덧붙이는 말 (던전 열쇠별)
+local ENTR_NOTE = {
+	barrow = "입구 3곳: 하이잘 · 여름숲 · 검은아귀 요새 막보스 뒤 — 들어가는 구역이 서로 달라요",
+	blackmaw = "막보스 바록스 뒤에 지하굴(레이드) 입구",
 }
 local SKIP_ATT_ENTR = { brd = true }  -- 검은바위 산 안쪽 지도 좌표 대신 산 입구로
 
@@ -1383,14 +1394,15 @@ local function EntranceGroups()
 			if d.entr and not (SKIP_ATT_ENTR[d.key] or SKIP_ATT_ENTR[ak]) then pts[#pts + 1] = d.entr end
 			for _, e in ipairs(EXTRA_ENTR[d.key] or EXTRA_ENTR[ak] or {}) do pts[#pts + 1] = e end
 			for _, e in ipairs(pts) do
-				local k = e[1] .. ":" .. math.floor(e[2] * 2 + 0.5) .. ":" .. math.floor(e[3] * 2 + 0.5)
+				local k = (d.raid and "R" or "D") .. e[1] .. ":" .. math.floor(e[2] * 2 + 0.5) .. ":" .. math.floor(e[3] * 2 + 0.5)
 				local g = byPos[k]
 				if not g then
-					g = { map = e[1], x = e[2] / 100, y = e[3] / 100, list = {} }
+					g = { map = e[1], x = e[2] / 100, y = e[3] / 100, list = {}, raid = d.raid and true or nil }
 					byPos[k] = g
 					groups[#groups + 1] = g
 				end
 				g.list[#g.list + 1] = d
+				if e[4] then g.where = e[4] end
 			end
 		end
 	end
@@ -1425,6 +1437,7 @@ function M:EntrancePin(i)
 	p.icon = p.art:CreateTexture(nil, "ARTWORK")
 	p.icon:SetTexture(PORTAL_TEX)
 	p.icon:SetAllPoints()
+	p.haloCol = { 0.62, 0.52, 1 }
 	-- 이름 알약
 	p.pill = CreateFrame("Frame", nil, p)
 	p.pill:SetHeight(15)
@@ -1453,15 +1466,20 @@ function M:EntrancePin(i)
 	HoverArt(p)
 	p:SetScript("OnEnter", function(self)
 		self.grow:Play()
-		self.halo:SetVertexColor(0.62, 0.52, 1, 0.45)
+		local hc = self.haloCol
+		self.halo:SetVertexColor(hc[1], hc[2], hc[3], 0.45)
 		GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-		GameTooltip:AddLine(GroupTitle(self.g) .. "  입구", 1, 1, 1)
+		GameTooltip:AddLine(GroupTitle(self.g) .. (self.g.raid and "  레이드 입구" or "  입구"), 1, 1, 1)
+		if self.g.where then GameTooltip:AddLine(self.g.where, RAID_COL[1], RAID_COL[2], RAID_COL[3]) end
 		for _, d in ipairs(self.g.list) do
 			local c = EntrLevelColor(d.lo, d.hi)
 			local nb = 0
 			for _, b in ipairs(d.bosses) do if b[4] ~= 1 then nb = nb + 1 end end
+			local right = d.raid and ((d.size and (d.size .. "인  ·  ") or "") .. "보스 " .. nb)
+				or ("Lv " .. d.lo .. "–" .. d.hi .. "  ·  보스 " .. nb)
 			GameTooltip:AddDoubleLine((d.wing and #self.g.list > 1 and d.groupKo == GroupTitle(self.g)) and d.wing or d.ko,
-				"Lv " .. d.lo .. "–" .. d.hi .. "  ·  보스 " .. nb, 0.86, 0.87, 0.9, c[1], c[2], c[3])
+				right, 0.86, 0.87, 0.9, c[1], c[2], c[3])
+			if ENTR_NOTE[d.key] then GameTooltip:AddLine(ENTR_NOTE[d.key], 0.72, 0.74, 0.78, true) end
 		end
 		GameTooltip:AddLine(" ")
 		GameTooltip:AddLine("클릭: 전리품 · 진행 경로 보기", 0.6, 0.62, 0.66)
@@ -1470,7 +1488,8 @@ function M:EntrancePin(i)
 	end)
 	p:SetScript("OnLeave", function(self)
 		self.grow:Stop(); self.art:SetScale(1)
-		self.halo:SetVertexColor(0.62, 0.52, 1, 0.22)
+		local hc = self.haloCol
+		self.halo:SetVertexColor(hc[1], hc[2], hc[3], 0.22)
 		GameTooltip:Hide()
 	end)
 	p:SetScript("OnClick", function(self, btn)
@@ -1515,11 +1534,23 @@ function M:DrawEntrances(mapID, cv, pinScale)
 				p:SetPoint("CENTER", cv, "TOPLEFT", x * W / sc, -y * H / sc)
 				p:SetFrameLevel(self.layer:GetFrameLevel() + 25)
 				p.wx, p.wy = x, y
+				-- 던전 = 보라 차원문 · 레이드 = 초록 문 (조금 크게)
+				if p.isRaid ~= (g.raid or false) then
+					p.isRaid = g.raid or false
+					p.icon:SetTexture(g.raid and RAID_TEX or PORTAL_TEX)
+					p.art:SetSize(g.raid and 24 or 21, g.raid and 24 or 21)
+					p.ping:SetSize(g.raid and 24 or 21, g.raid and 24 or 21)
+					p.haloCol = g.raid and RAID_COL or { 0.62, 0.52, 1 }
+					p.halo:SetVertexColor(p.haloCol[1], p.haloCol[2], p.haloCol[3], 0.22)
+					if g.raid then p.pill.bd:SetVertexColor(RAID_COL[1], RAID_COL[2], RAID_COL[3], 0.55)
+					else p.pill.bd:SetVertexColor(0.89, 0.75, 0.48, 0.45) end
+				end
 				local lo, hi = 99, 0
 				for _, d in ipairs(g.list) do lo = math.min(lo, d.lo); hi = math.max(hi, d.hi) end
 				p.pill.name:SetText(GroupTitle(g))
 				local c = EntrLevelColor(lo, hi)
-				p.pill.lvl:SetText(lo == hi and tostring(lo) or (lo .. "–" .. hi))
+				local size = g.raid and g.list[1].size
+				p.pill.lvl:SetText(size and (size .. "인") or (lo == hi and tostring(lo) or (lo .. "–" .. hi)))
 				p.pill.lvl:SetTextColor(c[1], c[2], c[3])
 				p.pill:SetWidth(math.ceil(p.pill.name:GetStringWidth() + p.pill.lvl:GetStringWidth()) + 17)
 				local flash = false

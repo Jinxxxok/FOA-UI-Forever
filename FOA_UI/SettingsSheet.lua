@@ -478,7 +478,7 @@ function M:BuildRegistry()
 			{ t = "세계 지도", rows = {
 				SW("mapLayer", "지도 표시", "비행 지점 · 주요 NPC · 배편 · 도서관 책", { reload = true }),
 				SW("mapReveal", "지도 밝히기", "안 가 본 곳도 살짝 어둡게 보여 줘요", { apply = worldMap }),
-				SW("mapEntrances", "던전 입구", "누르면 전리품 · 진행 경로", { apply = worldMap }),
+				SW("mapEntrances", "던전 · 레이드 입구", "던전은 보라 차원문 · 레이드는 초록 문 · 누르면 전리품 · 진행 경로", { apply = worldMap }),
 				SW("mapFieldTrainers", "마을의 내 상급자", "필드 마을엔 내 직업 · 배운 전문기술 상급자만 · 지나가면 자리를 배워요", { apply = worldMap }),
 				SW("mapMounts", "탈것 전문가", "내 진영 모든 종족 · 다른 종족은 필요한 평판(확고한 동맹)과 지금 평판까지", { apply = worldMap }),
 				SW("mapSkyborne", "스카이본 지맥 · 합일점", "스카이본 캐릭터만 · 지역 지도에 알려진 자리 · 조율(충전)이 넉넉하면 흐리게", { apply = worldMap }),
