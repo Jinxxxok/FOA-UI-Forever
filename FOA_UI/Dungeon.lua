@@ -897,6 +897,8 @@ function M:BuildRanksForever()
 	self.viewNow = view
 	wipe(self.ranks)
 	wipe(self.rankCount)
+	-- 같은 무기가 주장비 · 보조장비 두 칸 표에 다른 등급으로 나올 때(쌍수) 두 번째 칸 몫 (ranks 는 아이템마다 하나라서)
+	self.ranksAlso = {}
 	-- 레이드 보기: 공격대 공략 BIS (ForeverBISRaid.lua) · 없는 전문화는 레이드 전 목록으로 (raidFallback)
 	local spec = view == "raid" and M.FacGuide("raid", skey) or nil
 	self.raidView = view == "raid" and spec ~= nil or nil
@@ -1029,12 +1031,16 @@ function M:BuildRanksForever()
 	for _, a in ipairs(spec.alt) do
 		local inv, id = a[1], a[2]
 		local slot = INV2EJ[inv]
-		if slot and not self.ranks[id] and not Gone(id) then
+		local prev = self.ranks[id]
+		-- 이미 다른 손 칸에 있는 무기면 이 칸 몫을 따로 (주장비 S · 보조장비 BIS 처럼)
+		local other = prev and prev.slot ~= slot and (inv == 16 or inv == 17) and (prev.inv == 16 or prev.inv == 17)
+		if slot and (not prev or other) and not Gone(id) then
 			per[slot] = (per[slot] or 0) + 1
 			if per[slot] <= 3 or (spec.graded and a[3]) then
 				local it = GuideItem(id)
 				it.slot = it.slot or slot
-				self.ranks[id] = { rank = per[slot], slot = slot, it = it, inv = inv, grade = a[3], note = a[4] }
+				local r = { rank = per[slot], slot = slot, it = it, inv = inv, grade = a[3], note = a[4] }
+				if other then table.insert(self.ranksAlso, r) else self.ranks[id] = r end
 			end
 		end
 	end
@@ -1053,6 +1059,7 @@ function M:BuildRanks(extra)
 	self.rankKey, self.dirty = key, nil
 	wipe(self.ranks)
 	wipe(self.rankCount)
+	self.ranksAlso = nil
 	local spec = ns.BIS and ns.BIS.specs[key]
 	self.spec = spec
 	local pool, byId = {}, {}
@@ -6230,6 +6237,12 @@ function M:HookTooltip()
 			left = "|cffFFF468" .. slotRank .. "|r"
 		end
 		tt:AddDoubleLine(left, " ", 1, 1, 1)
+		for _, x in ipairs(M.ranksAlso or {}) do
+			if x.it.id == id and x.grade then
+				tt:AddDoubleLine(M.GradeHex(x.grade) .. RankText(x) .. "|r  " .. (SLOT_NAME[x.slot] or "")
+					.. ((x.note and x.note ~= "") and ("  |cffFFD15F(" .. x.note .. ")|r") or ""), " ", 1, 1, 1)
+			end
+		end
 		Ink.TipLine(tt, "|cff9EA3AB획득|r  " .. (M:SourceText(r.it) or ""), 1, 1, 1)
 	end)
 end
@@ -7246,6 +7259,18 @@ function M:PaintBis()
 			bySlot[r.slot] = bySlot[r.slot] or {}
 			table.insert(bySlot[r.slot], r)
 		end
+		for _, r in ipairs(self.ranksAlso or {}) do
+			bySlot[r.slot] = bySlot[r.slot] or {}
+			table.insert(bySlot[r.slot], r)
+		end
+	end
+	-- 이 칸에서의 순위 (쌍수 무기는 칸마다 등급이 다르다)
+	local function SlotRank(id, ej)
+		local r = id and self.ranks[id]
+		if r and r.slot ~= ej then
+			for _, x in ipairs(bySlot[ej] or {}) do if x.it.id == id then return x end end
+		end
+		return r
 	end
 	local pvpView = self.viewNow == "pvp"
 	p.sumL:SetText(pvpView and "칸 PvP BIS 착용" or (self.levelMode and "칸 레벨 최고템 착용" or "칸 BIS 착용"))
@@ -7265,7 +7290,7 @@ function M:PaintBis()
 		local q = GetInventoryItemQuality("player", b.inv)
 		b.icon:Set(tex, q or 0, SLOT_GLYPH[b.ej])
 		b.label:SetText(b.inv == 18 and M.RangedName() or b.name)
-		local r = id and self.ranks[id]
+		local r = SlotRank(id, b.ej)
 		local list = bySlot[b.ej]
 		local a = C.accent
 		if self.levelMode then r = nil; for _, x in ipairs(list or {}) do if x.it.id == id and x.rank == 0 then r = x end end end
@@ -7290,7 +7315,7 @@ function M:PaintBis()
 	p.selName:SetText(sb.inv == 18 and M.RangedName() or sb.name)
 	local curID = GetInventoryItemID("player", sb.inv)
 	local curLink = GetInventoryItemLink("player", sb.inv)
-	local curR = curID and self.ranks[curID]
+	local curR = SlotRank(curID, sb.ej)
 	local other = ViewSpecID() ~= CurrentSpecID()
 	-- 주장비: 잠행 · 암살은 단검 (매복 · 뒤치기)
 	local mhNote = ""
