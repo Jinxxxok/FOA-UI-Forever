@@ -585,6 +585,8 @@ function M:BuildRegistry()
 			} },
 			{ t = "알림", rows = {
 				SW("bossMod", "보스 알림", "패턴 타이머 · 경고", { reload = true, hud = { "bossWarn", "bossBars", "bossDebuffs" } }),
+				SW("bossScript", "포에버 보스 타이머", "하이잘 정상 · 지하굴처럼 블리자드 타이머가 없는 보스: FOA 가 전투 시작부터 시간을 재고 보스 시전으로 맞춤 · 미리 알림 · 할 일 문구", { dep = "bossMod" }),
+				SW("bossAuraSound", "나에게 디버프 경고음", "징표 · 폭탄 · 바닥 같은 디버프가 나에게 걸리면 소리 (게임이 직접 내서 전투 중에도 됨) · /reload 뒤 적용", { dep = "bossMod" }),
 				SW("bossDebuffs", "보스 디버프 대상", "보스 전투 중 공대원에게 붙은 주요 디버프(공격대 창에 뜨는 것) · 누가 걸렸는지 아이콘 · 이름 · 남은 시간 · 나면 붉게", { dep = "bossMod" }),
 				SW("bossSound", "보스 시전 소리", "블리자드 보스 정보가 없는 던전에서 보스가 기술을 쓸 때 경고음", { dep = "bossMod" }),
 				SW("bossTarget", "보스 시전 대상", "보스가 기술을 쓰는 동안 그 대상(예: 오닉시아 화염구)을 경고 아래에 · 나면 붉은 빛", { dep = "bossMod" }),

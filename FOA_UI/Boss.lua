@@ -4,6 +4,8 @@
 --   · 패턴 타이머 막대: 다음에 올 기술이 가까운 순서대로 (아이콘 · 이름 · 남은 시간 · 얇은 진행 막대)
 --   · 경고 문구: 화면 위쪽 가운데 유리 띠 (치명적인 기술은 붉은 테두리 · 빛, 남은 초 · 진행 줄, 시전 대상 칩)
 --  블리자드 기본 타이머/경고 창은 숨긴다. 기술 이름·아이콘은 비공개 값이라 그대로 위젯에 넘긴다.
+--  0.77.0: 포에버 새 공격대(하이잘 정상 · 지하굴)는 블리자드 타임라인이 비어 있어 막대가 안 떴다
+--   → BossTimers.lua(보스별 시간 자료) + BossScript.lua(엔진)가 전투 시작부터 직접 시간을 재고 보스 시전으로 맞춘다.
 
 local _, ns = ...
 local Ink = ns.Ink
@@ -120,6 +122,9 @@ local function Urgency(b, rem)
 	end
 end
 
+-- BossScript.lua (FOA 보스 타이머) 가 같은 막대를 쓴다
+M.BarSetColor, M.BarTimeText, M.BarUrgency, M.MAX_BARS = SetColor, TimeText, Urgency, MAX_BARS
+
 function M:BuildBars()
 	local f = CreateFrame("Frame", "FOABossBars", Ink.root)
 	f:SetSize(BAR_W, MAX_BARS * (BAR_H + BAR_GAP))
@@ -194,6 +199,16 @@ end
 function M:UpdateBars(full)
 	if not self.bars then return end
 	if self.testing then return self:PaintFake() end
+	-- 0.77.0: FOA 보스 타이머 자료가 있는 전투(포에버 공격대)는 FOA 막대 (블리자드 타임라인은 이 보스들에 비어 있다)
+	if self.ScriptActive and self:ScriptActive() then
+		self.scriptBars = true
+		return self:PaintScript()
+	end
+	if self.scriptBars then
+		self.scriptBars = nil
+		full = true
+		for _, b in ipairs(self.bars) do b.sid, b.sck, b.stxt = nil, nil, nil end
+	end
 	local ok, list = pcall(TL.GetSortedEventList, MAX_BARS, nil, true, true)
 	if not ok or type(list) ~= "table" then list = {} end
 	for i = 1, MAX_BARS do
@@ -826,6 +841,11 @@ end
 
 function M:OnBossCast(unit, channel, spellID)
 	if not self:FallbackOn() or not self:IsBossUnit(unit) then return end
+	-- FOA 보스 타이머가 이 시전을 알아보면 그 경고(할 일 문구)만 · 모르는 시전이면 아래 일반 경고
+	if self.ScriptCastStart then
+		local okS, took = pcall(self.ScriptCastStart, self, unit, channel)
+		if okS and took then return end
+	end
 	local now = GetTime()
 	if now - (self.lastCastAt or 0) < 0.3 then return end -- 같은 시전이 boss1 · 대상 · 이름표로 겹쳐 오는 것
 	self.lastCastAt = now
@@ -1001,16 +1021,26 @@ function M:InitFallback(e)
 	for _, ev in ipairs({ "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "RAID_BOSS_EMOTE",
 		"CHAT_MSG_RAID_BOSS_EMOTE", "CHAT_MSG_MONSTER_EMOTE", "ENCOUNTER_START", "ENCOUNTER_END", "ENCOUNTER_WARNING",
 		"ENCOUNTER_TIMELINE_EVENT_ADDED", "PLAYER_ENTERING_WORLD", "NAME_PLATE_UNIT_ADDED", "PLAYER_TARGET_CHANGED",
-		"PLAYER_REGEN_DISABLED" }) do
+		"PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED", "CHAT_MSG_MONSTER_YELL",
+		"UNIT_SPELLCAST_SUCCEEDED", "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_INTERRUPTED", "UNIT_SPELLCAST_CHANNEL_STOP" }) do
 		pcall(e.RegisterEvent, e, ev)
 	end
 end
 
-function M:FallbackEvent(event, a1, a2, a3)
+function M:FallbackEvent(event, a1, a2, a3, a4, a5)
 	if event == "UNIT_SPELLCAST_START" then
 		self:OnBossCast(a1, false, a3)
 	elseif event == "UNIT_SPELLCAST_CHANNEL_START" then
 		self:OnBossCast(a1, true, a3)
+	elseif event == "UNIT_SPELLCAST_SUCCEEDED" or event == "UNIT_SPELLCAST_STOP" or event == "UNIT_SPELLCAST_INTERRUPTED"
+		or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
+		-- FOA 보스 타이머: 보스 시전이 몇 초 걸렸는지 (기술 번호가 비공개라 길이로 알아본다)
+		local S = self.S
+		if S and S.on and a1 and S.cast[a1] then self:ScriptCastEnd(event, a1) end
+	elseif event == "CHAT_MSG_MONSTER_YELL" then
+		if self.S and self.S.on then self:ScriptYell() end
+	elseif event == "PLAYER_REGEN_ENABLED" then
+		if self.ScriptAuraSounds and not self.auraSoundsDone then pcall(self.ScriptAuraSounds, self) end
 	elseif event == "PLAYER_REGEN_DISABLED" then
 		self.pullAt = GetTime()
 	elseif event == "RAID_BOSS_EMOTE" or event == "CHAT_MSG_RAID_BOSS_EMOTE" or event == "CHAT_MSG_MONSTER_EMOTE" then
@@ -1023,12 +1053,16 @@ function M:FallbackEvent(event, a1, a2, a3)
 		end
 		self:OnEmote(event, a1, a2)
 	elseif event == "ENCOUNTER_WARNING" or event == "ENCOUNTER_TIMELINE_EVENT_ADDED" then
-		self.blizzActive = true
+		if self.LogCount then self:LogCount(event == "ENCOUNTER_WARNING" and "wr" or "tl") end
+		-- FOA 보스 타이머가 맡은 전투면 블리자드 자료가 와도 FOA 쪽을 그대로 (포에버에선 비어 있거나 일부뿐)
+		if not (self.ScriptActive and self:ScriptActive()) then self.blizzActive = true end
 	elseif event == "ENCOUNTER_START" then
 		self.blizzActive = nil
 		self.pullAt = GetTime()
 		self.inEncounter = true
 		self.debDirty = true
+		if self.LogStart then pcall(self.LogStart, self, a1, a2) end
+		if self.ScriptStart then pcall(self.ScriptStart, self, a1, a2) end
 		if self:FallbackOn() and type(a2) == "string" then
 			self:ShowWarning({ duration = 2.5, noIcon = true, tag = "보스 전투 시작" }, a2)
 		end
@@ -1039,11 +1073,15 @@ function M:FallbackEvent(event, a1, a2, a3)
 	elseif event == "ENCOUNTER_END" then
 		self.blizzActive = nil
 		self.inEncounter = nil
+		if self.LogEnd then pcall(self.LogEnd, self, a5) end
+		if self.ScriptStop then self:ScriptStop() end
 		if self.debFrame and not self.testing then self.debFrame:Hide() end
 	elseif event == "PLAYER_ENTERING_WORLD" then
 		self.blizzActive = nil
 		self.bossNames = nil
 		self.inEncounter = nil
+		if self.LogEnd then pcall(self.LogEnd, self, nil) end
+		if self.ScriptStop then self:ScriptStop() end
 		if self.debFrame and not self.testing then self.debFrame:Hide() end
 	end
 end
@@ -1059,8 +1097,11 @@ function M:Init()
 		self:BuildDebuffs()
 		local e = CreateFrame("Frame")
 		self:InitFallback(e)
-		e:SetScript("OnEvent", function(_, event, a1, a2, a3) pcall(M.FallbackEvent, M, event, a1, a2, a3) end)
-		e:SetScript("OnUpdate", function() M:TickWarnings() end)
+		e:SetScript("OnEvent", function(_, event, ...) pcall(M.FallbackEvent, M, event, ...) end)
+		e:SetScript("OnUpdate", function()
+			if M.ScriptTick then pcall(M.ScriptTick, M) end
+			M:TickWarnings()
+		end)
 		return
 	end
 	-- 보스 타임라인 / 경고 기능 켜기
@@ -1080,13 +1121,14 @@ function M:Init()
 		pcall(e.RegisterEvent, e, ev)
 	end
 	self:InitFallback(e)
-	e:SetScript("OnEvent", function(_, event, a1, a2, a3)
+	e:SetScript("OnEvent", function(_, event, a1, a2, a3, a4, a5)
 		if event == "UNIT_AURA" then
 			if M.inEncounter then M.debDirty = true end
 			return
 		end
-		pcall(M.FallbackEvent, M, event, a1, a2, a3)
-		if event:find("^UNIT_SPELLCAST") or event:find("EMOTE") or event == "PLAYER_REGEN_DISABLED" then return end
+		pcall(M.FallbackEvent, M, event, a1, a2, a3, a4, a5)
+		if event:find("^UNIT_SPELLCAST") or event:find("EMOTE") or event == "CHAT_MSG_MONSTER_YELL"
+			or event == "PLAYER_REGEN_DISABLED" or event == "PLAYER_REGEN_ENABLED" then return end
 		if event == "ENCOUNTER_WARNING" then
 			pcall(M.OnWarning, M, a1)
 		elseif event == "PLAYER_ENTERING_WORLD" or event == "ENCOUNTER_TIMELINE_VIEW_ACTIVATED" then
@@ -1100,10 +1142,11 @@ function M:Init()
 	-- 테스트 막대는 매 프레임(부드럽게), 실제 막대는 엔진이 채움을 움직이니 글자만 0.1초마다
 	local t = 0
 	e:SetScript("OnUpdate", function(_, el)
-		if M.testing then M:PaintFake() end
+		if M.testing then M:PaintFake() elseif M.scriptBars then M:PaintScript() end
 		t = t + el
 		if t < 0.1 then return end
 		t = 0
+		if M.ScriptTick then pcall(M.ScriptTick, M) end
 		if M.debDirty then M.debDirty = nil; pcall(M.ScanDebuffs, M) end
 		if not M.testing then
 			M:UpdateBars(M.dirty)
@@ -1112,4 +1155,5 @@ function M:Init()
 		M:TickWarnings()
 	end)
 	Ink.ProfFrame(e, "보스 경보")
+	if self.ScriptAuraSounds then pcall(self.ScriptAuraSounds, self) end
 end
