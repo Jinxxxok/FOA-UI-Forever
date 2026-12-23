@@ -1036,7 +1036,7 @@ function M:BuildRanksForever()
 		local other = prev and prev.slot ~= slot and (inv == 16 or inv == 17) and (prev.inv == 16 or prev.inv == 17)
 		if slot and (not prev or other) and not Gone(id) then
 			per[slot] = (per[slot] or 0) + 1
-			if per[slot] <= 3 or (spec.graded and a[3]) then
+			if per[slot] <= 3 or a[3] then   -- 등급이 붙은 대체는 다 (MythicSim 전문화에 붙인 "레이드 전" 줄 포함)
 				local it = GuideItem(id)
 				it.slot = it.slot or slot
 				local r = { rank = per[slot], slot = slot, it = it, inv = inv, grade = a[3], note = a[4] }
