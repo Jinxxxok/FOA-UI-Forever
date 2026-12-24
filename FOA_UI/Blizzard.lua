@@ -1212,6 +1212,35 @@ local function ApplyArrows(eb)
 	if eb and eb.SetAltArrowKeyMode then pcall(eb.SetAltArrowKeyMode, eb, Ink.db.chatArrows == false) end
 end
 
+-- 대상 지정 · 시전 · 사용 같은 보안 명령(/대상 · /시전 · /cast · /target …)은 FOA 가 입력칸에 넣으면 안 된다
+--  애드온이 SetText 로 넣은 글은 게임이 "애드온이 쓴 글"로 기억해서, Enter 를 쳐도 TargetUnit() 등이 막힌다
+--  (ADDON_ACTION_FORBIDDEN · 2026-12-24 검은바위 첨탑에서 /대상 제드 룬와처 를 화살표로 다시 쳐서 3번 막힘)
+--  → 화살표 기록에서는 건너뛰고, 그런 줄은 게임 기본 Alt + 화살표(게임 자체 기록)로 불러온다
+local secureCmd
+local SECURE_FALLBACK = { "/TARGET", "/TAR", "/대상", "/CAST", "/시전", "/USE", "/사용", "/FOCUS", "/주시", "/ASSIST", "/도움",
+	"/CASTSEQUENCE", "/연속시전", "/CASTRANDOM", "/STARTATTACK", "/STOPATTACK", "/STOPCASTING", "/CANCELAURA", "/CANCELFORM",
+	"/CLICK", "/EQUIP", "/EQUIPSLOT", "/CLEARTARGET", "/CLEARFOCUS", "/PETATTACK", "/TARGETENEMY", "/TARGETFRIEND", "/TARGETLASTTARGET",
+	"/TARGETEXACT", "/TARGETPARTY", "/TARGETRAID", "/DISMOUNT", "/STOPMACRO" }
+local function IsSecureLine(line)
+	local cmd = type(line) == "string" and line:match("^%s*(/[^%s]+)")
+	if not cmd then return false end
+	if not secureCmd then
+		secureCmd = {}
+		for _, c in ipairs(SECURE_FALLBACK) do secureCmd[c] = true end
+		if type(_G.hash_SecureCmdList) == "table" then
+			for k in pairs(_G.hash_SecureCmdList) do if type(k) == "string" then secureCmd[k:upper()] = true end end
+		end
+		if type(_G.SecureCmdList) == "table" then
+			for key in pairs(_G.SecureCmdList) do
+				local i = 1
+				while type(_G["SLASH_" .. key .. i]) == "string" do secureCmd[_G["SLASH_" .. key .. i]:upper()] = true; i = i + 1 end
+			end
+		end
+	end
+	return secureCmd[cmd:upper()] == true
+end
+M.IsSecureChatLine = IsSecureLine
+
 local histBox, histIdx, histDraft, lastStepAt = nil, 0, nil, -1
 local function ActiveBox()
 	local eb = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow and ChatFrameUtil.GetActiveWindow())
@@ -1226,8 +1255,19 @@ local function HistStep(eb, d)
 	local h = Ink.db.chatHistory
 	if type(h) ~= "table" or #h == 0 then return end
 	if histBox ~= eb then histBox, histIdx, histDraft = eb, #h + 1, nil end
-	if histIdx == #h + 1 and d < 0 then histDraft = eb:GetText() end
-	histIdx = math.max(1, math.min(#h + 1, histIdx + d))
+	if histIdx == #h + 1 and d < 0 then
+		-- 직접 치던 글이 보안 명령이면 그대로 둔다 (FOA 가 지웠다 다시 넣으면 막힌다)
+		local cur = eb:GetText()
+		if IsSecureLine(cur) then return end
+		histDraft = cur
+	end
+	-- 보안 명령 줄은 건너뛴다
+	local i = histIdx + d
+	while i >= 1 and i <= #h and IsSecureLine(h[i]) do i = i + d end
+	if i < 1 then return end
+	if i > #h + 1 then i = #h + 1 end
+	if i == #h + 1 and IsSecureLine(histDraft) then histDraft = nil end
+	histIdx = i
 	local t = h[histIdx] or histDraft or ""
 	eb:SetText(t)
 	if eb.SetCursorPosition then eb:SetCursorPosition(#t) end
@@ -1279,7 +1319,7 @@ end
 local histHooked = setmetatable({}, { __mode = "k" })
 local histRestoring = false
 local function SaveLine(line)
-	if histRestoring or type(line) ~= "string" then return end
+	if histRestoring or type(line) ~= "string" or IsSecureLine(line) then return end
 	line = line:gsub("^%s+", ""):gsub("%s+$", "")
 	if line == "" then return end
 	local h = Ink.db.chatHistory or {}
@@ -1303,6 +1343,8 @@ local function HookBox(eb)
 			if histRestoring then return end
 			line = plain(line)
 			SaveLine(line)
+			-- 보안 명령은 다른 입력칸의 게임 기록에도 FOA 가 넣지 않는다 (넣은 줄을 불러오면 막힐 수 있다)
+			if IsSecureLine(line) then return end
 			histRestoring = true
 			for _, other in ipairs(EditBoxes()) do
 				if other ~= self and other.AddHistoryLine then pcall(other.AddHistoryLine, other, line) end
@@ -1314,7 +1356,7 @@ local function HookBox(eb)
 	local saved = Ink.db.chatHistory
 	if type(saved) == "table" and eb.AddHistoryLine then
 		histRestoring = true
-		for _, line in ipairs(saved) do if type(line) == "string" then pcall(eb.AddHistoryLine, eb, line) end end
+		for _, line in ipairs(saved) do if type(line) == "string" and not IsSecureLine(line) then pcall(eb.AddHistoryLine, eb, line) end end
 		histRestoring = false
 	end
 	ApplyArrows(eb)
