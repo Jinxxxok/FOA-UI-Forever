@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.77.4"
+Ink.version = "0.77.5"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -1516,7 +1516,7 @@ local defaults = {
 	bossSound = true,     -- 보스 시전 경고 소리
 	bossScript = true,    -- 포에버 공격대 보스 타이머 (FOA 자료 · BossTimers.lua)
 	bossAuraSound = true, -- 나에게 보스 디버프가 걸리면 경고음 (게임이 직접 냄)
-	gearScore = true,     -- 기어스코어: 캐릭터 창 · 플레이어 툴팁 (GearScoreLite 공식)
+	gearScore = true,     -- 기어스코어: 캐릭터 창 · 플레이어 툴팁 (aotc.gg 와 같은 공식)
 	bossDebuffs = true,   -- 보스 전투 중 디버프 대상 목록 (경고 띠 오른쪽)
 	gearPopup = true,     -- 장비 칸 오른쪽 클릭: 업그레이드 후보 · 추천 마법부여
 	gearSlotRank = true,  -- 아이템 툴팁에 칸 순위 (지금 레벨 최고템 = 100)

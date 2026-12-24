@@ -1,8 +1,10 @@
 -- FOA UI · 기어스코어 (GearScore)
---  포에버에서 많이 쓰는 기어스코어(GearScore Forever · TacoTip 등)와 같은 GearScoreLite 공식:
---   아이템 점수 = (아이템 레벨 - A) / B × 부위 가중치 × 1.8618 × 등급 배율 (A · B 는 등급별, 템렙 120 이하 표)
---   양손 무기는 가중치 2 · 양손을 두 개 들면 반씩 · 사냥꾼은 원거리 ×5.3224, 근접 ×0.3164
---   마법부여할 수 있는 부위가 비어 있으면 그 부위 점수를 2×가중치 % 깎는다 (GearScoreLite 그대로)
+--  aotc.gg(포에버 아머리) 검색 점수와 같게 맞춘 GearScoreLite 변형:
+--   아이템 점수 = 내림((아이템 레벨 - A) / B × 부위 가중치 × 1.8618 × 등급 배율) (A · B 는 등급별, 템렙 120 이하 표)
+--   희귀 · 고급은 GearScoreLite 그대로, 영웅만 aotc 값 (A 0.25 · B 1.6275 — Lite 는 26 · 1.2 라 영웅이 덜 나왔다)
+--   aotc 캐릭터 82명(포에버 47 · 클래식 35)으로 맞춰 봄: 전원 1점도 안 틀림 (2026-12-24)
+--   양손 무기는 가중치 2 · 양손을 두 개 들면 반씩 · 사냥꾼은 원거리 ×5.3224, 근접 ×0.3164 · 전설 ×1.3
+--   마법부여 유무는 점수에 안 들어간다 (aotc 와 같게 · Lite 는 빈 칸을 조금 깎았다)
 --   색: 200점마다 회색 → 흰색 → 초록 → 파랑 → 보라 → 주황, 2000 넘으면 분홍
 --  보이는 곳: 캐릭터 창(모델 아래 "기어스코어 815 · 평균 템렙 66") · 플레이어에 마우스를 올린 툴팁
 --  다른 사람은 전투 밖에서 살펴보기(inspect)로 장비를 읽는다 (가까이 있어야 하고, 상대 진영은 게임이 막는다)
@@ -22,14 +24,9 @@ local TYPES = {
 	INVTYPE_FEET = 0.75, INVTYPE_WRIST = 0.5625, INVTYPE_HAND = 0.75, INVTYPE_FINGER = 0.5625, INVTYPE_CLOAK = 0.5625,
 	INVTYPE_BODY = 0,
 }
-local ENCHANTABLE = {
-	INVTYPE_2HWEAPON = true, INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true, INVTYPE_RANGED = true,
-	INVTYPE_SHIELD = true, INVTYPE_WEAPON = true, INVTYPE_HEAD = true, INVTYPE_SHOULDER = true, INVTYPE_CHEST = true,
-	INVTYPE_ROBE = true, INVTYPE_LEGS = true, INVTYPE_FEET = true, INVTYPE_WRIST = true, INVTYPE_HAND = true, INVTYPE_CLOAK = true,
-}
 local FORMULA = {
 	A = { [4] = { 91.45, 0.65 }, [3] = { 81.375, 0.8125 }, [2] = { 73.0, 1.0 } },
-	B = { [4] = { 26.0, 1.2 }, [3] = { 0.75, 1.8 }, [2] = { 8.0, 2.0 }, [1] = { 0.0, 2.25 } },
+	B = { [4] = { 0.25, 1.6275 }, [3] = { 0.75, 1.8 }, [2] = { 8.0, 2.0 }, [1] = { 0.0, 2.25 } },
 }
 local SCALE = 1.8618
 
@@ -44,12 +41,6 @@ local function ItemInfo(link)
 		if ok2 and type(v) == "number" and v > 0 then ilvl = v end
 	end
 	return rarity, ilvl, equipLoc
-end
-
-local function Enchanted(link)
-	-- 아이템 링크 item:번호:마법부여:... 의 두 번째 칸
-	local e = type(link) == "string" and link:match("item:%-?%d+:(%-?%d*)")
-	return e ~= nil and e ~= "" and e ~= "0"
 end
 
 -- 아이템 하나: 점수, 템렙 (정보가 아직 없으면 nil)
@@ -68,9 +59,6 @@ function M.ItemScore(link)
 	if not f or rarity < 2 or rarity > 4 then return 0, ilvl end
 	local gs = math.floor((ilvl - f[1]) / f[2] * mod * SCALE * q)
 	if gs < 0 then gs = 0 end
-	if ENCHANTABLE[loc] and not Enchanted(link) then
-		gs = math.floor(gs * (1 + (math.floor(-2 * mod * 100) / 100) / 100))
-	end
 	if ilvl == 187.05 then ilvl = 0 end
 	return gs, ilvl
 end
@@ -265,8 +253,8 @@ function M:BuildBadge()
 	b:SetScript("OnEnter", function(self)
 		GameTooltip:SetOwner(self, "ANCHOR_TOP")
 		GameTooltip:AddLine("기어스코어 (GearScore)", 1, 0.82, 0.32)
-		GameTooltip:AddLine("포에버 기어스코어 애드온들과 같은 GearScoreLite 공식", 0.8, 0.8, 0.8, true)
-		GameTooltip:AddLine("템렙 · 등급 · 부위로 계산 · 마법부여가 빠진 부위는 조금 깎여요", 0.6, 0.6, 0.6, true)
+		GameTooltip:AddLine("aotc.gg 아머리에서 검색한 점수와 같은 공식", 0.8, 0.8, 0.8, true)
+		GameTooltip:AddLine("템렙 · 등급 · 부위로 계산 (마법부여는 점수에 안 들어가요)", 0.6, 0.6, 0.6, true)
 		GameTooltip:AddLine("200점마다 색이 바뀌어요 (회 · 흰 · 초록 · 파랑 · 보라 · 주황)", 0.6, 0.6, 0.6, true)
 		GameTooltip:Show()
 	end)
