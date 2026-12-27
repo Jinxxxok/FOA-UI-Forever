@@ -33,4 +33,6 @@
 	</Binding>
 	<Binding name="CLICK FOALeadMarkClear:LeftButton" category="ADDONS">
 	</Binding>
+	<Binding name="CLICK FOALFGKey:LeftButton" category="ADDONS">
+	</Binding>
 </Bindings>

@@ -511,6 +511,14 @@ function M:BuildRegistry()
 				SW("dungeon", "던전 전리품 · BIS", "지도 옆 보스별 전리품 · 캐릭터 창 BIS 탭", { reload = true }),
 				SW("dungeonBoard", "던전 안 큰 던전 화면", "지도 대신 진행 경로 · 전리품"),
 			} },
+			{ t = "파티찾기 도우미", rows = {
+				SW("lfg", "파티 모집 글 모으기", "파티찾기 · 공개 · 거래 · 지역 채널 · 길드에 올라온 모집 글을 던전별로 정리 · 키워드 · 내 역할만 · [귓] 한 번에 정해 둔 문구 (/파찾)"),
+				SW("lfgAlert", "알림 키워드 알림", "창에서 ★ 로 저장한 키워드가 들어간 새 글이 오면 화면 위 알림 + 소리", { dep = "lfg" }),
+				{ kind = "seg", key = "lfgKeep", label = "글 남겨 두는 시간", desc = "이 시간이 지난 글은 목록에서 빠져요", dep = "lfg",
+					opts = { { 10, "10분" }, { 20, "20분" }, { 30, "30분" }, { 60, "1시간" } }, def = 20 },
+				{ kind = "action", id = "act:lfg", label = "파티찾기 도우미", desc = "모은 글 · 귓 보낸 사람 · 귓 문구 (/파찾 · 키 설정 > FOA UI 에서 단축키)", btn = "열기",
+					fn = function() M:Close(); local L = Ink.modules and Ink.modules.LFG; if L and L.Open then L:Open() end end },
+			} },
 			{ t = "BIS 후보", rows = {
 				SW("bisCrafts", "제작템", "경매장 가격 · 제조법 상인까지"),
 				SW("bisQuests", "퀘스트 보상", "내 진영 · 직업 · 아직 안 깬 것만"),

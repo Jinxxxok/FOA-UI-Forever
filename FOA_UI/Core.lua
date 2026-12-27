@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.77.7"
+Ink.version = "0.78.0"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -1499,6 +1499,9 @@ local defaults = {
 	meter = true,
 	autoLog = true,        -- 공격대에 들어가면 게임 전투 기록(/combatlog) · 고급 전투 기록 켜기 (로그 사이트용)
 	autoLogParty = false,  -- 던전에서도
+	lfg = true,            -- 파티찾기 도우미: 채팅 채널 · 길드의 파티 모집 글 모으기 (/파찾)
+	lfgAlert = true,       -- 알림 키워드가 들어간 새 글이 오면 화면 위 알림 + 소리
+	lfgKeep = 20,          -- 모은 글을 몇 분 동안 둘지
 	threat = true,
 	bossMod = true,
 	npcIcons = true,
