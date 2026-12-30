@@ -20,6 +20,8 @@
 --    → 끝날 때 가방에 안 들어온 만큼 = 우편으로 올 보스템 (안에서 상인에게 팔거나 버려도 "주웠다" 메시지로 두 번 세지 않는다)
 --    ③ 그래도 모르면: 우편함을 열 때 시스템 우편 속 보스템을 그 던전 전리품 표로 확인 → 도착 시각(보관 30일 기준)이 걸친 판에 더한다
 --    우편함이 열려 있는 동안(안에서 우편 가방을 써도) 가방 변화는 판에 안 센다
+--  · FOA 를 켜기 전에 돈 판: 창의 "이번 정산 합계" 칸 - + 나 /앵벌 판 3 으로 판 수를 맞춘다 (값은 FOA 가 본 판만)
+--    입장 제한도 입장 칸 - + 나 /앵벌 입장 +2 [몇 분 전] 으로 더하고 뺀다 (시각을 모르면 FOA 가 본 첫 입장 바로 앞으로 · 늦게 풀리는 쪽)
 --  · 공격대: 기본은 판 정산에서 뺀다 (입장 수는 센다) · 귀속(처치 수 · 초기화 시각) · 주간 · 일일 초기화까지 남은 시간
 --  · 12.x: 보안 제한 중 숨겨진 값(GUID · 메시지)은 건너뛴다
 --  열기: /앵벌 · /foafarm · 키 설정 > FOA UI · 설정 > 던전 > 앵벌이 정산 · 던전 안 작은 표시줄 클릭
@@ -420,6 +422,71 @@ function M:Average()
 	return sum / #runs, tin / #runs, #runs
 end
 
+-- 판 번호: FOA 를 켜기 전에 돈 판(base) + FOA 가 본 판
+function M:Base()
+	local s = self:DB().sess
+	return s and s.base or 0
+end
+function M:LiveInSession()
+	local fm = self:DB()
+	local cur = fm.cur
+	return cur and cur.farm and fm.sess and cur.sid == fm.sess.sid and true or false
+end
+-- 지금까지 몇 판째 (진행 중인 판 포함)
+function M:RunCount()
+	return self:Base() + #self:SessionRuns() + (self:LiveInSession() and 1 or 0)
+end
+-- n 판째로 맞추기 · 바꾼 만큼(+면 FOA 모르는 판) 돌려준다
+function M:SetRunCount(n)
+	local fm = self:DB()
+	local s = fm.sess or self:EnsureSession(Now())
+	local known = #self:SessionRuns() + (self:LiveInSession() and 1 or 0)
+	local old = s.base or 0
+	s.base = math.max(0, math.floor(n) - known)
+	local d = s.base - old
+	Say(string.format("판 수를 맞췄어요 · 지금 %d판째 (FOA 를 켜기 전 %d판 · 수익 · 판당 평균은 FOA 가 본 %d판으로)", self:RunCount(), s.base, known))
+	if d > 0 then
+		Say("FOA 를 켜기 전 판이 최근 한 시간 안이었으면 입장 제한에도 넣어 주세요 · 입장 칸 + 또는 /앵벌 입장 +" .. d)
+	end
+	self:PaintAll()
+end
+
+-- 입장 기록 손으로 더하기 · 빼기 (FOA 를 켜기 전 · 다른 컴퓨터에서 들어간 것)
+--  mins: 몇 분 전 · 없으면 FOA 가 본 이 캐릭터 첫 입장 바로 앞 (최근 한 시간에 없으면 지금) → 자리가 늦게 나는 쪽으로 어림
+function M:AdjustEntries(k, mins)
+	local list = Entries()
+	local now = Now()
+	local me = CharKey()
+	if k > 0 then
+		local t
+		if mins then
+			t = now - mins * 60
+		else
+			local first
+			for _, e in ipairs(self:Limit(now).rows) do if e.c == me then first = e.t; break end end
+			t = first and (first - 1) or now
+		end
+		for i = 1, k do list[#list + 1] = { t = t - (i - 1), c = me, name = "직접 더함", guess = true } end
+	else
+		for _ = 1, -k do
+			local idx, best
+			for _, guessOnly in ipairs({ true, false }) do
+				for i, e in ipairs(list) do
+					if e.c == me and now - e.t < WINDOW and (e.guess or not guessOnly) and (not best or e.t > best) then idx, best = i, e.t end
+				end
+				if idx then break end
+			end
+			if idx then table.remove(list, idx) end
+		end
+	end
+	local fm = self:DB()
+	local L = self:Limit(now)
+	if L.n >= LIMIT and L.next then fm.waitUntil = L.next elseif L.n < LIMIT then fm.waitUntil = nil end
+	self.miniVal = nil
+	self:PaintAll()
+	return L
+end
+
 function M:Archive()
 	local fm = self:DB()
 	local s = fm.sess
@@ -427,6 +494,7 @@ function M:Archive()
 	local runs = self:SessionRuns()
 	if #runs > 0 then
 		local g, b, tin, count = 0, 0, 0, {}
+		-- (FOA 를 켜기 전 판 수는 n 에만 · 돈은 FOA 가 본 판만)
 		for _, r in ipairs(runs) do
 			g, b, tin = g + r.gold, b + r.best, tin + (r.tin or 0)
 			count[r.name or "?"] = (count[r.name or "?"] or 0) + 1
@@ -435,7 +503,7 @@ function M:Archive()
 		for k, n in pairs(count) do if n > wn or (n == wn and k < (where or "")) then where, wn = k, n end end
 		local t1 = math.max(s.last or 0, runs[1].t1 or 0)
 		local el = t1 - s.t0
-		table.insert(fm.hist, 1, { sid = s.sid, t0 = s.t0, t1 = t1, n = #runs, gold = g, best = b, total = g + b, tin = tin,
+		table.insert(fm.hist, 1, { sid = s.sid, t0 = s.t0, t1 = t1, n = #runs + (s.base or 0), base = s.base, gold = g, best = b, total = g + b, tin = tin,
 			ph = el >= 300 and (g + b) * 3600 / el or nil, where = where })
 		while #fm.hist > MAX_HIST do table.remove(fm.hist) end
 	end
@@ -584,7 +652,7 @@ function M:Finish(why)
 	if Ink.db.farmChat ~= false and why ~= "idle" and (r.tin or 0) >= 30 then
 		local per = self:PerHour()
 		Say(string.format("앵벌이 · %s %d판째 · %s · 골드 %s · 템 %s%s · 합계 |cffFFF468%s|r%s",
-			r.name or "?", #self:SessionRuns(), Dur(r.tin), Money(r.gold, true), Money(r.best, true),
+			r.name or "?", self:Base() + #self:SessionRuns(), Dur(r.tin), Money(r.gold, true), Money(r.best, true),
 			r.mailN and string.format(" (우편으로 올 보스템 %d개 %s 포함)", r.mailN, Money(r.mail)) or "",
 			Money(r.gold + r.best, true), per and (" · 정산 시간당 " .. Money(per)) or ""))
 	end
@@ -1114,11 +1182,11 @@ function M:PaintMini(clockOnly)
 	end
 	local ph = self.miniPH and Money(self.miniPH) or "—"
 	if live then
-		f.t:SetText(string.format("|cffFFF468%s|r %s%s  ·  이번 판 %s  ·  시간당 %s  ·  %s",
-			cur.name or "?", Clock(self:CurTime(cur)), cur.inside and "" or " |cff8E939B밖|r", Money(self.miniVal or 0, true), ph, self.miniLim))
+		f.t:SetText(string.format("|cffFFF468%s|r %d판 %s%s  ·  이번 판 %s  ·  시간당 %s  ·  %s",
+			cur.name or "?", self:RunCount(), Clock(self:CurTime(cur)), cur.inside and "" or " |cff8E939B밖|r", Money(self.miniVal or 0, true), ph, self.miniLim))
 	else
 		f.t:SetText(string.format("|cffFFF468%s|r %d판 끝 %s (%s)  ·  시간당 %s  ·  %s",
-			last.name or "?", #self:SessionRuns(), Money(last.gold + last.best, true), Dur(last.tin), ph, self.miniLim))
+			last.name or "?", self:RunCount(), Money(last.gold + last.best, true), Dur(last.tin), ph, self.miniLim))
 	end
 	f:Show()
 end
@@ -1231,12 +1299,28 @@ function M:Build()
 	f.cards[2].label:SetText("판당 평균")
 	f.cards[3].label:SetText("시간당")
 	f.cards[4].label:SetText("이번 정산 합계")
+	local function Mini(parent, text, fn, tip)
+		local b = Btn(parent, text, 20, fn, 18)
+		b.tip = tip
+		return b
+	end
+	local c4 = f.cards[4]
+	c4.plus = Mini(c4, "+", function() M:SetRunCount(M:RunCount() + 1) end,
+		"판 수 +1 · FOA 를 켜기 전에 돈 판을 넣어요 (/앵벌 판 3 처럼 바로 맞출 수도 있어요 · 수익은 FOA 가 본 판만)")
+	c4.plus:SetPoint("TOPRIGHT", -8, -6)
+	c4.minus = Mini(c4, "-", function() M:SetRunCount(M:RunCount() - 1) end, "판 수 -1")
+	c4.minus:SetPoint("RIGHT", c4.plus, "LEFT", -4, 0)
 
 	-- 입장 제한 · 귀속
 	local hw = math.floor((W - 32 - 10) / 2)
 	local lim = Card(f, hw, 96)
 	lim:SetPoint("TOPLEFT", 16, -174)
 	lim.label:SetText("인스 입장 · 최근 한 시간")
+	lim.plus = Mini(lim, "+", function() M:AdjustEntries(1) end,
+		"입장 +1 · FOA 가 모르는 입장 (FOA 를 켜기 전 · 다른 컴퓨터) · 시각은 FOA 가 본 첫 입장 바로 앞으로 어림해요 (/앵벌 입장 +1 20 → 20분 전)")
+	lim.plus:SetPoint("TOPRIGHT", -8, -6)
+	lim.minus = Mini(lim, "-", function() M:AdjustEntries(-1) end, "입장 -1 · 직접 더한 것부터 빼요")
+	lim.minus:SetPoint("RIGHT", lim.plus, "LEFT", -4, 0)
 	lim.value:SetWidth(70)
 	lim.pips = {}
 	for i = 1, LIMIT do
@@ -1350,7 +1434,7 @@ function M:Paint()
 	if farmCur then
 		local d, tin = self:CurValue(farmCur), self:CurTime(farmCur)
 		c1.value:SetText(Money(d.total, true))
-		c1.sub:SetText((farmCur.name or "?") .. " · " .. Dur(tin) .. (farmCur.inside and "" or " · 밖"))
+		c1.sub:SetText((farmCur.name or "?") .. " · " .. self:RunCount() .. "판째 · " .. Dur(tin) .. (farmCur.inside and "" or " · 밖"))
 		c1.tipFn = function(tt) M:LootTip(tt, farmCur.name, d.gold, d.best, d.vend, d.lines, tin) end
 	else
 		c1.value:SetText("—")
@@ -1386,7 +1470,10 @@ function M:Paint()
 	f.cards[4].value:SetText(st and Money(st.total, true) or "—")
 	f.cards[4].sub:SetText(st and ("골드 " .. Money(st.gold, true) .. " · 템 " .. Money(st.best, true)) or "첫 판에 시작해요")
 	f.cards[4].tipFn = function(tt)
-		if st then M:LootTip(tt, "이번 정산 (" .. (#M:SessionRuns() + ((farmCur and farmCur.sid == (fm.sess and fm.sess.sid)) and 1 or 0)) .. "판)", st.gold, st.best, st.vend, st.lines, el) end
+		if st then
+			M:LootTip(tt, "이번 정산 (" .. M:RunCount() .. "판)", st.gold, st.best, st.vend, st.lines, el)
+			if M:Base() > 0 then tt:AddLine("FOA 를 켜기 전 " .. M:Base() .. "판은 판 수에만 · 돈은 FOA 가 본 판만", 0.56, 0.58, 0.61, true) end
+		end
 		local h = fm.hist
 		if #h > 0 then
 			tt:AddLine(" ")
@@ -1475,7 +1562,7 @@ function M:Paint()
 		row.r = r
 		if r then
 			local v = r.gold + r.best
-			row.c[1]:SetText(r.live and "▶" or tostring(#runs - (idx - (farmCur and 2 or 1))))
+			row.c[1]:SetText(r.live and ("▶" .. self:RunCount()) or tostring(self:Base() + #runs - (idx - (farmCur and 2 or 1))))
 			row.c[2]:SetText(r.name or "?")
 			Paint3(row.c[2], r.live and C.accent or C.text)
 			row.c[3]:SetText(HM(r.t0))
@@ -1659,6 +1746,15 @@ function M:Init()
 			if M:DB().cur then M:Finish("manual") else Say("지금 진행 중인 판이 없어요") end
 		elseif msg == "새로" or msg == "new" then M:NewSession()
 		elseif msg == "입장" or msg == "limit" then M:SayLimit()
+		elseif msg:match("^판%s*[%+%-]?%d+$") or msg:match("^runs?%s*[%+%-]?%d+$") then
+			local sign, n = msg:match("([%+%-]?)(%d+)$")
+			n = tonumber(n)
+			if sign == "+" then n = M:RunCount() + n elseif sign == "-" then n = M:RunCount() - n end
+			M:SetRunCount(n)
+		elseif msg:match("^입장%s*[%+%-]%d+") or msg:match("^limit%s*[%+%-]%d+") then
+			local sign, n, mins = msg:match("([%+%-])(%d+)%s*(%d*)")
+			local L = M:AdjustEntries((sign == "-" and -1 or 1) * tonumber(n), tonumber(mins))
+			M:SayLimit()
 		else M:Toggle() end
 	end
 end
