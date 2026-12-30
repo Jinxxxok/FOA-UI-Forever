@@ -5,7 +5,7 @@ local ADDON, ns = ...
 local Ink = {}
 ns.Ink = Ink
 _G.InkUI = Ink
-Ink.version = "0.78.1"
+Ink.version = "0.79.0"
 
 local MEDIA = "Interface\\AddOns\\FOA_UI\\Media\\"
 
@@ -1502,6 +1502,12 @@ local defaults = {
 	lfg = true,            -- 파티찾기 도우미: 채팅 채널 · 길드의 파티 모집 글 모으기 (/파찾)
 	lfgAlert = true,       -- 알림 키워드가 들어간 새 글이 오면 화면 위 알림 + 소리
 	lfgKeep = 20,          -- 모은 글을 몇 분 동안 둘지
+	farm = true,           -- 앵벌이 정산: 던전 판마다 · 시간당 번 돈 · 인스 입장 제한(한 시간 5번) · 귀속 (/앵벌)
+	farmMini = true,       -- 던전 안 작은 표시줄
+	farmChat = true,       -- 판 끝나면 채팅에 정산
+	farmAlert = true,      -- 입장 제한이 꽉 찼다가 자리가 나면 알림
+	farmRaid = false,      -- 공격대도 판 정산에 넣기 (입장 수는 늘 센다)
+	farmValue = "ah",      -- 아이템 값: ah 경매장 시세(없으면 상인가) · vendor 상인가만
 	threat = true,
 	bossMod = true,
 	npcIcons = true,

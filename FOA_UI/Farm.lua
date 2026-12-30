@@ -1,0 +1,1245 @@
+-- FOA UI · 앵벌이 정산
+--  던전을 돌 때 판마다 · 한 시간마다 얼마 버는지 저절로 계산하고, 인스 입장 제한(한 시간 5번)과 귀속 초기화를 추적한다.
+--  · 판 = 한 번 만들어진 인스턴스 하나 (죽어서 뛰어오거나 잠깐 나갔다 와도 같은 판)
+--    새 판: 다른 던전 · 초기화 메시지 · 몹 GUID 의 인스턴스 번호(zoneUID)가 바뀜 · 나온 지 한 시간 넘음
+--  · 수익 = 안에 있던 동안의 골드 변화 + 가방 · 착용 아이템 변화 (들어갈 때 → 나올 때, 여러 번 들락거리면 합)
+--    밖에서 판 것 · 수리비 · 은행에 넣은 것은 안 셈
+--    늘어난 아이템: 귀속이 아니면 FOA 경매장 시세(가격 스캔 · 수수료 5% 뺌)와 상인가 중 큰 값 · 귀속 · 회색 · 시세 없음 = 상인가
+--    줄어든 아이템(물약 · 음식 · 화살): 상인가만큼 빼기 · 안에서 상인에게 판 것은 골드로 들어오고 아이템은 빠져서 맞는다
+--  · 정산 = 판 여러 개 묶음. 첫 판에 저절로 시작 · 두 시간 넘게 안 돌면 다음 판에서 새로 · "정산 새로" 로 직접
+--    시간당 = 정산 합계 ÷ 정산 시작부터 (안에 있으면 지금 · 밖이면 마지막으로 나온 때)까지 · 판 사이 걷는 시간 포함
+--  · 입장 제한: 새 인스턴스에 들어간 시각을 기억 → 최근 한 시간 몇 번 · 다음 자리가 언제 나는지
+--    포에버: 2026-11-20 핫픽스로 한 시간 5번 (전에는 10번) · 하루 제한 없음
+--    캐릭터 기준인지 계정 기준인지 발표가 없어서 이 캐릭터 · 계정 전체(FOA 를 쓴 캐릭터) 둘 다 보여 준다
+--    이미 있던 인스턴스에 다시 들어가는 건 안 센다 (초기화를 못 봤으면 몹 GUID 로 같은 인스턴스인지 확인)
+--    게임이 "너무 많은 인스턴스"로 막으면 그 시각도 기록 · 자리가 다시 나면 알림
+--  · 공격대: 기본은 판 정산에서 뺀다 (입장 수는 센다) · 귀속(처치 수 · 초기화 시각) · 주간 · 일일 초기화까지 남은 시간
+--  · 12.x: 보안 제한 중 숨겨진 값(GUID · 메시지)은 건너뛴다
+--  열기: /앵벌 · /foafarm · 키 설정 > FOA UI · 설정 > 던전 > 앵벌이 정산 · 던전 안 작은 표시줄 클릭
+
+local _, ns = ...
+local Ink = ns.Ink
+local M = Ink:Module("Farm")
+local F, C = Ink.font, Ink.c
+local plain, issecret = Ink.plain, Ink.issecret
+
+local LIMIT, WINDOW = 5, 3600
+local CONTINUE = 3600     -- 나온 지 이만큼 안에 같은 던전에 다시 들어가면 같은 판 (초기화 · 인스턴스 번호가 바뀌면 새 판)
+local IDLE = 7200         -- 이만큼 안 돌면 다음 판에서 정산을 새로
+local ZKEEP = 6 * 3600    -- 던전마다 마지막으로 본 인스턴스 번호를 이만큼 기억
+local PENDING_MAX = 90    -- 몹 GUID 를 못 보면 이만큼 뒤에 새 인스턴스로 친다
+local MAX_RUNS, MAX_HIST, ROWS = 100, 20, 9
+local AH_CUT = 0.95
+local NO_AH = { [1] = true, [4] = true, [7] = true }   -- 획득 시 귀속 · 퀘스트 · 계정 귀속
+M.LIMIT, M.WINDOW = LIMIT, WINDOW
+
+local function Say(msg) print("|cffFFF468FOA|r " .. msg) end
+local function Now() return time() end
+
+-------------------------------------------------------------------------------
+-- 글자
+-------------------------------------------------------------------------------
+local function Coin(c)
+	c = math.floor(math.abs(c or 0) + 0.5)
+	if c == 0 then return "0" end
+	if GetCoinTextureString then return GetCoinTextureString(c) end
+	local g, s, b = math.floor(c / 10000), math.floor(c / 100) % 100, c % 100
+	local out = {}
+	if g > 0 then out[#out + 1] = g .. "g" end
+	if s > 0 then out[#out + 1] = s .. "s" end
+	if b > 0 then out[#out + 1] = b .. "c" end
+	return table.concat(out, " ")
+end
+-- 부호 붙인 돈 (1골드 넘으면 실버까지만)
+local function Money(c, plus)
+	c = math.floor((c or 0) + 0.5)
+	local a = math.abs(c)
+	if a >= 10000 then a = math.floor(a / 100 + 0.5) * 100 end
+	local s = Coin(a)
+	if c < 0 then return "|cffFF6B5E-|r" .. s end
+	return ((plus and c > 0) and "+" or "") .. s
+end
+M.Money = Money
+
+local function Dur(sec)
+	sec = math.max(0, math.floor(sec or 0))
+	local h, m, s = math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60
+	if h >= 48 then return math.floor(h / 24) .. "일 " .. (h % 24) .. "시간" end
+	if h > 0 then return h .. "시간 " .. m .. "분" end
+	if m >= 10 or (m > 0 and s == 0) then return m .. "분" end
+	if m > 0 then return m .. "분 " .. s .. "초" end
+	return s .. "초"
+end
+M.Dur = Dur
+
+local function Clock(sec)
+	sec = math.max(0, math.floor(sec or 0))
+	local h, m, s = math.floor(sec / 3600), math.floor(sec / 60) % 60, sec % 60
+	if h > 0 then return string.format("%d:%02d:%02d", h, m, s) end
+	return string.format("%d:%02d", m, s)
+end
+
+local function HM(t) return date("%H:%M", t) end
+local WDAY = { "일", "월", "화", "수", "목", "금", "토" }
+local function When(t)
+	local d = date("*t", t)
+	local today = date("*t", Now())
+	local hm = string.format("%02d:%02d", d.hour, d.min)
+	if d.year == today.year and d.yday == today.yday then return hm end
+	return string.format("%d/%d(%s) %s", d.month, d.day, WDAY[d.wday] or "", hm)
+end
+M.When = When
+
+-------------------------------------------------------------------------------
+-- 저장 자료 (캐릭터별: 판 · 정산 · 인스턴스 번호 / 계정 전체: 입장 기록)
+-------------------------------------------------------------------------------
+function M:DB()
+	local f = Ink.cdb.farm
+	if type(f) ~= "table" then f = {}; Ink.cdb.farm = f end
+	f.runs = f.runs or {}
+	f.hist = f.hist or {}
+	f.zmap = f.zmap or {}
+	f.resets = f.resets or {}
+	return f
+end
+local function Entries()
+	if type(Ink.db.farmIn) ~= "table" then Ink.db.farmIn = {} end
+	return Ink.db.farmIn
+end
+local function CharKey()
+	return (UnitName("player") or "?") .. "-" .. (GetRealmName and GetRealmName() or "?")
+end
+M.CharKey = CharKey
+
+-------------------------------------------------------------------------------
+-- 가방 · 착용 아이템 (아이템 번호 → 개수) + 골드
+--  화살 칸(0)은 가방 속 화살을 가리킬 뿐이라 세지 않는다
+-------------------------------------------------------------------------------
+local function Snapshot()
+	local items = {}
+	local function add(id, n) if id then items[id] = (items[id] or 0) + (n or 1) end end
+	local last = (NUM_BAG_SLOTS or 4) + (NUM_REAGENTBAG_SLOTS or 0)
+	if C_Container and C_Container.GetContainerNumSlots then
+		for bag = 0, last do
+			local n = C_Container.GetContainerNumSlots(bag) or 0
+			for slot = 1, n do
+				local info = C_Container.GetContainerItemInfo(bag, slot)
+				if info and info.itemID then add(plain(info.itemID), plain(info.stackCount) or 1) end
+			end
+		end
+	end
+	if GetInventoryItemID then
+		for inv = 1, 19 do add(plain(GetInventoryItemID("player", inv)), 1) end
+	end
+	return { m = (GetMoney and GetMoney()) or 0, i = items }
+end
+M.Snapshot = Snapshot
+
+-- a → b 개수 변화 (0 은 빼고)
+local function RawDiff(a, b)
+	local d = { m = (b.m or 0) - (a.m or 0), i = {} }
+	local ai, bi = a.i or {}, b.i or {}
+	for id, n in pairs(bi) do
+		local x = n - (ai[id] or 0)
+		if x ~= 0 then d.i[id] = x end
+	end
+	for id, n in pairs(ai) do
+		if bi[id] == nil and n ~= 0 then d.i[id] = -n end
+	end
+	return d
+end
+local function AddRaw(acc, d)
+	acc.m = (acc.m or 0) + (d.m or 0)
+	acc.i = acc.i or {}
+	for id, n in pairs(d.i or {}) do
+		local x = (acc.i[id] or 0) + n
+		acc.i[id] = (x ~= 0) and x or nil
+	end
+	return acc
+end
+M.RawDiff, M.AddRaw = RawDiff, AddRaw
+
+local function ItemInfo(id)
+	local f = (C_Item and C_Item.GetItemInfo) or GetItemInfo
+	if not f then return end
+	local name, link, q, _, _, _, _, _, _, tex, sell, _, _, bind = f(id)
+	if not name then
+		if C_Item and C_Item.RequestLoadItemDataByID then pcall(C_Item.RequestLoadItemDataByID, id) end
+		return
+	end
+	return name, q, sell or 0, bind, link, tex
+end
+
+-- 한 개 값: 상인가 · 경매장(수수료 뺀 값 · 못 파는 것은 nil) · 이름 · 등급
+function M:Unit(id)
+	local name, q, sell, bind = ItemInfo(id)
+	if not name then return end
+	local ah
+	if Ink.db.farmValue ~= "vendor" and not NO_AH[bind or 0] and (q or 0) >= 1 and ns.AHPrice then
+		local ok, p = pcall(ns.AHPrice, id)
+		if ok and type(p) == "number" and p > 0 then ah = p * AH_CUT end
+	end
+	return sell, ah, name, q
+end
+
+-- 개수 변화 → 값: 골드 · 아이템(높게) · 아이템(상인가) · 줄(값 큰 순: 번호 · 개수 · 값 · 경매 시세였나)
+function M:Value(raw)
+	local best, vend, unknown, lines = 0, 0, 0, {}
+	for id, n in pairs(raw.i or {}) do
+		local sell, ah = self:Unit(id)
+		local l = { id, n, 0 }
+		if not sell then
+			unknown = unknown + 1
+		elseif n > 0 then
+			local useAh = ah and ah > sell
+			l[3] = math.floor((useAh and ah or sell) * n + 0.5)
+			l[4] = useAh or nil
+			best, vend = best + l[3], vend + sell * n
+		else
+			l[3] = sell * n
+			best, vend = best + l[3], vend + l[3]
+		end
+		lines[#lines + 1] = l
+	end
+	table.sort(lines, function(x, y)
+		if x[3] ~= y[3] then return x[3] > y[3] end
+		return x[1] < y[1]
+	end)
+	local gold = raw.m or 0
+	return { gold = gold, best = best, vend = vend, total = gold + best, unknown = unknown, lines = lines }
+end
+
+local function Top(lines, n)
+	local out = {}
+	for _, l in ipairs(lines) do
+		if #out >= (n or 8) then break end
+		if l[3] > 0 then out[#out + 1] = { l[1], l[2], l[3], l[4] and 1 or nil } end
+	end
+	return out
+end
+
+-------------------------------------------------------------------------------
+-- 입장 제한 (최근 한 시간)
+-------------------------------------------------------------------------------
+function M:Limit(now)
+	now = now or Now()
+	local me = CharKey()
+	local list = Entries()
+	for i = #list, 1, -1 do
+		if type(list[i]) ~= "table" or now - (list[i].t or 0) > WINDOW * 3 then table.remove(list, i) end
+	end
+	local mine, all, per, rows = {}, {}, {}, {}
+	for _, e in ipairs(list) do
+		if now - e.t < WINDOW and e.t <= now + 5 then
+			all[#all + 1] = e.t
+			rows[#rows + 1] = e
+			if e.c == me then
+				mine[#mine + 1] = e.t
+				per[e.name or "?"] = (per[e.name or "?"] or 0) + 1
+			end
+		end
+	end
+	table.sort(mine); table.sort(all)
+	table.sort(rows, function(a, b) return a.t < b.t end)
+	-- 다음 자리: 꽉 찼으면 (개수 - 5 + 1)번째로 오래된 입장이 한 시간이 되는 때
+	local function nextFree(ts) if #ts >= LIMIT then return ts[#ts - LIMIT + 1] + WINDOW end end
+	local fm = self:DB()
+	local blocked = fm.blockedAt and (now - fm.blockedAt) < WINDOW and fm.blockedAt or nil
+	return { n = #mine, all = #all, per = per, rows = rows, oldest = mine[1], next = nextFree(mine), nextAll = nextFree(all), blocked = blocked, me = me }
+end
+
+function M:Count(info, t)
+	local list = Entries()
+	list[#list + 1] = { t = t, c = CharKey(), map = info.map, name = info.name }
+	local fm = self:DB()
+	local L = self:Limit()
+	if L.n >= LIMIT and L.next then
+		fm.waitUntil = L.next
+		Say(string.format("|cffFFB75A한 시간 안에 %d번째 인스턴스예요|r · 다음 자리 %s (%s 뒤)", L.n, When(L.next), Dur(L.next - Now())))
+	elseif L.all >= LIMIT and L.nextAll then
+		fm.waitUntil = L.nextAll
+		Say(string.format("이 캐릭터는 한 시간 %d번째 · |cffFFB75A계정 전체로는 %d번째|r예요 (계정 기준이면 다음 자리 %s)", L.n, L.all, When(L.nextAll)))
+	elseif L.n == LIMIT - 1 then
+		Say(string.format("한 시간 안에 %d번째 인스턴스 · 새 인스턴스는 한 번 더 들어갈 수 있어요", L.n))
+	end
+	self:PaintAll()
+end
+
+-- 이 이름의 던전이 t 뒤에 초기화됐나 (초기화 메시지에 던전 이름이 들어 있다)
+function M:ResetSince(name, t)
+	for _, r in ipairs(self:DB().resets) do
+		if r.t > t and name and r.m:find(name, 1, true) then return true end
+	end
+end
+
+-------------------------------------------------------------------------------
+-- 정산
+-------------------------------------------------------------------------------
+function M:EnsureSession(t)
+	local fm = self:DB()
+	local s = fm.sess
+	if s and (t - (s.last or s.t0 or t)) > IDLE then self:Archive(); s = nil end
+	if not s then
+		fm.sseq = (fm.sseq or 0) + 1
+		s = { t0 = t, sid = fm.sseq, last = t }
+		fm.sess = s
+	end
+	if t > (s.last or 0) then s.last = t end
+	return s
+end
+
+function M:Touch(t)
+	local s = self:DB().sess
+	if s and t > (s.last or 0) then s.last = t end
+end
+
+function M:SessionRuns()
+	local fm, out = self:DB(), {}
+	local sid = fm.sess and fm.sess.sid
+	if not sid then return out end
+	for _, r in ipairs(fm.runs) do if r.sid == sid then out[#out + 1] = r end end
+	return out
+end
+
+-- 정산 시작부터: 안에 있으면 지금까지 · 밖이면 마지막으로 나온 때까지
+function M:SessionSpan()
+	local fm = self:DB()
+	local s = fm.sess
+	if not s then return end
+	local cur = fm.cur
+	local t1 = (cur and cur.farm and cur.inside) and Now() or (s.last or Now())
+	return math.max(0, t1 - s.t0)
+end
+
+-- 정산 합계: 끝난 판 + 진행 중인 판
+function M:SessionTotal()
+	local fm = self:DB()
+	local s = fm.sess
+	if not s then return end
+	local g, b, v, tin = 0, 0, 0, 0
+	local items = {}
+	local function addLine(id, n, val, ah)
+		local x = items[id]
+		if not x then x = { id, 0, 0 }; items[id] = x end
+		x[2], x[3] = x[2] + n, x[3] + val
+		if ah then x[4] = true end
+	end
+	for _, r in ipairs(self:SessionRuns()) do
+		g, b, v, tin = g + r.gold, b + r.best, v + (r.vend or r.best), tin + (r.tin or 0)
+		for _, l in ipairs(r.top or {}) do addLine(l[1], l[2], l[3], l[4]) end
+	end
+	local cur = fm.cur
+	if cur and cur.farm and cur.sid == s.sid then
+		local d = self:Value(self:CurRaw(cur))
+		g, b, v, tin = g + d.gold, b + d.best, v + d.vend, tin + self:CurTime(cur)
+		for _, l in ipairs(d.lines) do if l[3] > 0 then addLine(l[1], l[2], l[3], l[4]) end end
+	end
+	local lines = {}
+	for _, x in pairs(items) do lines[#lines + 1] = x end
+	table.sort(lines, function(x, y) if x[3] ~= y[3] then return x[3] > y[3] end return x[1] < y[1] end)
+	return { gold = g, best = b, vend = v, total = g + b, tin = tin, lines = lines }, self:SessionSpan()
+end
+
+function M:PerHour()
+	local d, el = self:SessionTotal()
+	if not d or not el or el < 300 then return end
+	return d.total * 3600 / el, el
+end
+
+function M:Average()
+	local runs = self:SessionRuns()
+	if #runs == 0 then return end
+	local sum, tin = 0, 0
+	for _, r in ipairs(runs) do sum, tin = sum + r.gold + r.best, tin + (r.tin or 0) end
+	return sum / #runs, tin / #runs, #runs
+end
+
+function M:Archive()
+	local fm = self:DB()
+	local s = fm.sess
+	if not s then return end
+	local runs = self:SessionRuns()
+	if #runs > 0 then
+		local g, b, tin, count = 0, 0, 0, {}
+		for _, r in ipairs(runs) do
+			g, b, tin = g + r.gold, b + r.best, tin + (r.tin or 0)
+			count[r.name or "?"] = (count[r.name or "?"] or 0) + 1
+		end
+		local where, wn = nil, 0
+		for k, n in pairs(count) do if n > wn or (n == wn and k < (where or "")) then where, wn = k, n end end
+		local t1 = math.max(s.last or 0, runs[1].t1 or 0)
+		local el = t1 - s.t0
+		table.insert(fm.hist, 1, { t0 = s.t0, t1 = t1, n = #runs, gold = g, best = b, total = g + b, tin = tin,
+			ph = el >= 300 and (g + b) * 3600 / el or nil, where = where })
+		while #fm.hist > MAX_HIST do table.remove(fm.hist) end
+	end
+	fm.sess = nil
+end
+
+-------------------------------------------------------------------------------
+-- 판
+-------------------------------------------------------------------------------
+function M:CurRaw(cur)
+	local r = AddRaw({ m = 0, i = {} }, cur.acc or {})
+	if cur.inside and cur.sE then AddRaw(r, RawDiff(cur.sE, Snapshot())) end
+	return r
+end
+function M:CurTime(cur)
+	return (cur.tin or 0) + ((cur.inside and cur.tE) and math.max(0, Now() - cur.tE) or 0)
+end
+
+-- how: "new" 새 인스턴스가 확실 (센다) · "same" 같은 인스턴스 (안 센다) · nil 몹 GUID 로 판단
+function M:StartRun(info, snap, t, how)
+	local fm = self:DB()
+	local farm = info.kind == "party" or Ink.db.farmRaid == true
+	local sid = farm and self:EnsureSession(t).sid or nil
+	fm.seq = (fm.seq or 0) + 1
+	local cur = { id = fm.seq, name = info.name, map = info.map, kind = info.kind, farm = farm, sid = sid,
+		t0 = t, tE = t, sE = snap, inside = true, tin = 0, seen = t, acc = { m = 0, i = {} } }
+	fm.cur = cur
+	if how == "new" then
+		self:Count(info, t)
+	elseif how ~= "same" then
+		local zm = fm.zmap[info.map]
+		if not zm or (t - (zm.t or 0)) > ZKEEP or self:ResetSince(info.name, zm.t or 0) then
+			self:Count(info, t)
+		else
+			cur.pending = true   -- 전에 들어갔던 인스턴스가 아직 남아 있을 수 있다 → 몹 GUID 를 보고 센다
+		end
+	end
+	return cur
+end
+
+-- 이번에 안에 있던 동안을 판에 더한다
+function M:ExitSegment(tx)
+	local cur = self:DB().cur
+	if not (cur and cur.inside) then return end
+	if cur.sE then AddRaw(cur.acc, RawDiff(cur.sE, Snapshot())) end
+	cur.tin = (cur.tin or 0) + math.max(0, tx - (cur.tE or tx))
+	cur.inside, cur.tx, cur.sE, cur.cand = false, tx, nil, nil
+end
+
+function M:Revalue(r, tries)
+	tries = tries or 0
+	C_Timer.After(3, function()
+		if not r.raw then return end
+		local v = M:Value(r.raw)
+		if v.unknown == 0 or tries >= 2 then
+			r.gold, r.best, r.vend, r.top, r.raw = v.gold, v.best, v.vend, Top(v.lines), nil
+			M:PaintAll()
+		else
+			M:Revalue(r, tries + 1)
+		end
+	end)
+end
+
+-- 판 끝 (안에서 끝내면 지금까지)
+function M:Finish(why)
+	local fm = self:DB()
+	local cur = fm.cur
+	if not cur then return end
+	local t = Now()
+	if cur.inside then self:ExitSegment(t) end
+	fm.cur = nil
+	if not cur.farm then self:PaintAll(); return end
+	local v = self:Value(cur.acc)
+	local r = { name = cur.name, map = cur.map, kind = cur.kind, t0 = cur.t0, t1 = cur.tx or t, tin = cur.tin or 0,
+		gold = v.gold, best = v.best, vend = v.vend, sid = cur.sid, top = Top(v.lines) }
+	if v.unknown > 0 then r.raw = cur.acc; self:Revalue(r) end
+	table.insert(fm.runs, 1, r)
+	while #fm.runs > MAX_RUNS do table.remove(fm.runs) end
+	self:Touch(r.t1)
+	if Ink.db.farmChat ~= false and why ~= "idle" and (r.tin or 0) >= 30 then
+		local per = self:PerHour()
+		Say(string.format("앵벌이 · %s %d판째 · %s · 골드 %s · 템 %s · 합계 |cffFFF468%s|r%s",
+			r.name or "?", #self:SessionRuns(), Dur(r.tin), Money(r.gold, true), Money(r.best, true), Money(r.gold + r.best, true),
+			per and (" · 정산 시간당 " .. Money(per)) or ""))
+	end
+	self:PaintAll()
+	return r
+end
+
+-- 몹 GUID 로 새 인스턴스가 확인됨: 지난 판은 마지막으로 나왔을 때 끝 · 이번에 들어온 때부터 새 판
+function M:Split(zuid)
+	local fm = self:DB()
+	local cur = fm.cur
+	if not (cur and cur.inside) then return end
+	if not cur.tx then cur.zuid = zuid; return end    -- 처음 들어온 판에서는 바뀔 일이 없다
+	local entry, tE = cur.sE, cur.tE
+	local info = { name = cur.name, map = cur.map, kind = cur.kind }
+	cur.inside = false                                 -- 이번 들어온 뒤는 새 판 몫
+	self:Finish("split")
+	self:StartRun(info, entry, tE, "new")
+	fm.cur.zuid = zuid
+end
+
+function M:OnEnterWorld()
+	if Ink.db.farm == false then return end
+	local fm = self:DB()
+	local cur = fm.cur
+	local t = Now()
+	local inInst, typ = IsInInstance()
+	if inInst and (typ == "party" or typ == "raid") then
+		local name, _, _, _, _, _, _, map = GetInstanceInfo()
+		name, map = plain(name), plain(map)
+		if not map then return end
+		local info = { name = name or "?", map = map, kind = typ }
+		if cur and cur.inside and cur.map == map then
+			-- 리로드 · 같은 인스턴스 안 화면 전환 · 안에서 접속 종료했다가 다시 들어옴
+			if cur.seen and t - cur.seen > 120 then
+				cur.tin = (cur.tin or 0) + math.max(0, cur.seen - (cur.tE or cur.seen))
+				cur.tE = t
+			end
+			cur.seen = t
+			return self:PaintAll()
+		end
+		if cur and cur.inside then self:ExitSegment(cur.seen or t) end   -- 나온 기록 없이 다른 인스턴스로
+		local snap = Snapshot()
+		if cur and cur.map == map and (t - (cur.tx or t)) < CONTINUE then
+			cur.inside, cur.tE, cur.sE, cur.seen, cur.cand = true, t, snap, t, nil
+			if cur.farm then self:Touch(t) end
+		else
+			if cur then self:Finish("new") end
+			self:StartRun(info, snap, t)
+		end
+	elseif cur and cur.inside then
+		-- 나옴 (안에서 로그아웃한 채 오래 있었으면 마지막으로 본 시각까지만)
+		local tx = t
+		if cur.seen and t - cur.seen > 120 then tx = cur.seen end
+		self:ExitSegment(tx)
+		if cur.farm then self:Touch(tx) end
+	end
+	self:PaintAll()
+end
+
+-- 몹 GUID: Creature-0-서버-맵-zoneUID-NPC-스폰 (zoneUID 는 인스턴스마다 다르다)
+function M:CheckGUID(unit)
+	local fm = self:DB()
+	local cur = fm.cur
+	if not (cur and cur.inside) then return end
+	local ok, g = pcall(UnitGUID, unit)
+	g = ok and plain(g)
+	if type(g) ~= "string" then return end
+	local kind, map, zuid = g:match("^(%a+)%-0%-%d+%-(%d+)%-(%d+)%-%d+%-%x+$")
+	if not (kind == "Creature" or kind == "Vehicle") then return end
+	map, zuid = tonumber(map), tonumber(zuid)
+	if map ~= cur.map or not zuid then return end
+	local now = Now()
+	local zm = fm.zmap[map]
+	if not cur.zuid then
+		cur.zuid = zuid
+		if cur.pending then
+			cur.pending = nil
+			if not zm or zm.z ~= zuid then self:Count(cur, cur.t0) end
+		end
+		fm.zmap[map] = { z = zuid, t = now }
+		return
+	end
+	if cur.zuid == zuid then
+		cur.cand = nil
+		if zm and zm.z == zuid then zm.t = now else fm.zmap[map] = { z = zuid, t = now } end
+		return
+	end
+	-- 다른 몹 두 마리가 같은 새 번호를 보여 줘야 새 인스턴스로 본다
+	local c = cur.cand
+	if c and c.z == zuid and c.g ~= g then
+		fm.zmap[map] = { z = zuid, t = now }
+		self:Split(zuid)
+	else
+		cur.cand = { z = zuid, g = g }
+	end
+end
+
+-- 시스템 메시지: 초기화 · 너무 많은 인스턴스
+local function Pattern(s)
+	if type(s) ~= "string" or s == "" then return end
+	s = s:gsub("|1[^;]*;[^;]*;", "\1")                       -- 한글 조사(|1이;가;)는 아무 글자나
+	s = s:gsub("%%%d?%$?s", "\2"):gsub("%%%d?%$?d", "\3")   -- %s · %1$s · %d
+	s = s:gsub("([%%%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
+	s = s:gsub("\1", ".-"):gsub("\2", "(.+)"):gsub("\3", "%%d+")
+	return "^" .. s
+end
+M.Pattern = Pattern
+
+local function Has(msg, s) return type(s) == "string" and s ~= "" and msg:find(s, 1, true) end
+
+function M:IsReset(msg)
+	if self.resetPat == nil then self.resetPat = Pattern(_G.INSTANCE_RESET_SUCCESS) or false end
+	if self.resetPat and msg:match(self.resetPat) then return true end
+	if msg:find("할 수 없", 1, true) or msg:find("annot", 1, true) or msg:find("실패", 1, true) then return end
+	return msg:find("초기화되었", 1, true) or msg:find("초기화됐", 1, true) or msg:find("has been reset", 1, true)
+end
+
+function M:OnSystem(msg)
+	if issecret(msg) or type(msg) ~= "string" or Ink.db.farm == false then return end
+	local fm = self:DB()
+	local now = Now()
+	if self:IsReset(msg) then
+		local list = fm.resets
+		for i = #list, 1, -1 do if now - (list[i].t or 0) > ZKEEP then table.remove(list, i) end end
+		list[#list + 1] = { m = msg, t = now }
+		local cur = fm.cur
+		if cur and not cur.inside and cur.name and msg:find(cur.name, 1, true) then
+			fm.zmap[cur.map] = nil
+			self:Finish("reset")
+		end
+		return self:PaintAll()
+	end
+	local too = _G.TRANSFER_ABORT_TOO_MANY_INSTANCES
+	if Has(msg, too) or msg:find("너무 많은 인스턴스", 1, true) or msg:find("too many instances", 1, true) then
+		if fm.blockedAt and now - fm.blockedAt < 10 then return end
+		fm.blockedAt = now
+		local L = self:Limit(now)
+		local nx = L.next or L.nextAll
+		fm.waitUntil = nx or ((L.rows[1] and L.rows[1].t or now) + WINDOW)
+		if nx then
+			Say(string.format("|cffFF6B5E게임이 입장을 막았어요|r (한 시간 %d번) · 다음 자리 %s (%s 뒤)", LIMIT, When(nx), Dur(nx - now)))
+		else
+			Say(string.format("|cffFF6B5E게임이 입장을 막았어요|r (한 시간 %d번) · FOA 기록은 %d번뿐이라 정확한 시각은 몰라요 · 늦어도 %s", LIMIT, L.all, When(fm.waitUntil)))
+		end
+		self:PaintAll()
+	end
+end
+
+function M:Tick()
+	if Ink.db.farm == false then return self:PaintMini() end
+	local fm = self:DB()
+	local cur = fm.cur
+	local now = Now()
+	local s = fm.sess
+	if s and not (cur and cur.farm) and now - (s.last or s.t0 or now) > IDLE then self:Archive() end   -- 오래 쉰 정산은 지난 정산으로
+	if cur and cur.inside then
+		cur.seen = now
+		if cur.pending and now - (cur.tE or now) > PENDING_MAX then
+			cur.pending = nil
+			self:Count(cur, cur.t0)        -- 몹 GUID 를 못 봤다 → 새 인스턴스로 친다
+		end
+	elseif cur and cur.tx and now - cur.tx > CONTINUE then
+		self:Finish("idle")
+	end
+	if fm.waitUntil and now >= fm.waitUntil then
+		fm.waitUntil = nil
+		local L = self:Limit(now)
+		if Ink.db.farmAlert ~= false and L.n < LIMIT then
+			if PlaySound and SOUNDKIT then pcall(PlaySound, SOUNDKIT.RAID_WARNING or 8959, "Master") end
+			Say(string.format("|cff6FD39A인스 입장 자리가 났어요|r · 최근 한 시간 %d / %d", L.n, LIMIT))
+		end
+	end
+	self:PaintAll()
+end
+
+-------------------------------------------------------------------------------
+-- 귀속 · 초기화
+-------------------------------------------------------------------------------
+function M:Lockouts()
+	local out = {}
+	if not (GetNumSavedInstances and GetSavedInstanceInfo) then return out end
+	local now = Now()
+	local okN, n = pcall(GetNumSavedInstances)
+	for i = 1, (okN and plain(n) or 0) do
+		local ok, name, _, reset, _, locked, extended, _, isRaid, _, diffName, numEnc, prog = pcall(GetSavedInstanceInfo, i)
+		name, reset = ok and plain(name), ok and plain(reset)
+		if name and (locked or extended) and type(reset) == "number" and reset > 0 then
+			out[#out + 1] = { name = name, at = now + reset, raid = isRaid, enc = plain(numEnc), prog = plain(prog), diff = plain(diffName) }
+		end
+	end
+	table.sort(out, function(a, b) if a.at ~= b.at then return a.at < b.at end return a.name < b.name end)
+	return out
+end
+
+local function UntilReset(fn)
+	if not (C_DateAndTime and C_DateAndTime[fn]) then return end
+	local ok, s = pcall(C_DateAndTime[fn])
+	if ok and type(s) == "number" and s > 0 then return s end
+end
+
+-------------------------------------------------------------------------------
+-- 던전별 (최근 판들)
+-------------------------------------------------------------------------------
+function M:ByDungeon()
+	local by, list = {}, {}
+	for _, r in ipairs(self:DB().runs) do
+		local k = r.name or "?"
+		local x = by[k]
+		if not x then x = { name = k, n = 0, v = 0, tin = 0 }; by[k] = x; list[#list + 1] = x end
+		x.n, x.v, x.tin = x.n + 1, x.v + r.gold + r.best, x.tin + (r.tin or 0)
+	end
+	table.sort(list, function(a, b) if a.n ~= b.n then return a.n > b.n end return a.name < b.name end)
+	return list
+end
+
+-------------------------------------------------------------------------------
+-- 작은 표시줄 (던전 안 · 나온 뒤 15분)
+-------------------------------------------------------------------------------
+function M:BuildMini()
+	local f = CreateFrame("Button", "FOAFarmMini", Ink.root)
+	f:SetSize(430, 26)
+	f:SetFrameStrata("MEDIUM")
+	f.bg = Ink:Round(f, "BACKGROUND", true, false)
+	f.bg:SetAllPoints()
+	f.bg:SetVertexColor(0.04, 0.045, 0.06, 0.82)
+	f.t = Ink:Text(f, F.semi, 11, C.text, "CENTER")
+	f.t:SetPoint("CENTER")
+	f.t:SetWidth(418)
+	f:RegisterForClicks("AnyUp")
+	f:SetScript("OnClick", function() M:Toggle() end)
+	f:SetScript("OnEnter", function(self)
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		GameTooltip:AddLine("앵벌이 정산", 1, 0.96, 0.41)
+		GameTooltip:AddLine("클릭: 정산 창 · 편집 모드에서 옮겨요 · 설정 > 던전 > 앵벌이 정산에서 끄기", 0.75, 0.77, 0.8, true)
+		GameTooltip:Show()
+	end)
+	f:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	f:Hide()
+	f.acc = 0
+	f:SetScript("OnUpdate", function(self, el)
+		self.acc = self.acc + el
+		if self.acc >= 1 then self.acc = 0; M:PaintMini(true) end
+	end)
+	Ink:Movable("farmMini", "앵벌이 정산", f, "center", 745, 76, 430, 26)
+	self.mini = f
+	return f
+end
+
+function M:LimitShort(L)
+	local s = string.format("입장 %d/%d", L.n, LIMIT)
+	if L.all > L.n then s = s .. string.format(" (계정 %d)", L.all) end
+	if L.n >= LIMIT and L.next then return "|cffFFB75A입장 꽉 참 · " .. Dur(L.next - Now()) .. " 뒤|r" end
+	if L.n == LIMIT - 1 or L.all >= LIMIT then return "|cffFFB75A" .. s .. "|r" end
+	return s
+end
+
+function M:PaintMini(clockOnly)
+	local f = self.mini
+	if not f then return end
+	local fm = self:DB()
+	local cur = fm.cur
+	local now = Now()
+	local on = Ink.db.farm ~= false and Ink.db.farmMini ~= false
+	local last = fm.runs[1]
+	local live = on and cur and cur.farm and (cur.inside or (now - (cur.tx or 0)) < 900)
+	local done = on and not live and not (cur and cur.inside) and last and fm.sess and last.sid == fm.sess.sid and (now - (last.t1 or 0)) < 900
+	if not (live or done) then f:Hide(); return end
+	if not clockOnly or not self.miniVal then
+		self.miniVal = live and self:Value(self:CurRaw(cur)).total or nil
+		self.miniPH = self:PerHour()
+		self.miniLim = self:LimitShort(self:Limit(now))
+	end
+	local ph = self.miniPH and Money(self.miniPH) or "—"
+	if live then
+		f.t:SetText(string.format("|cffFFF468%s|r %s%s  ·  이번 판 %s  ·  시간당 %s  ·  %s",
+			cur.name or "?", Clock(self:CurTime(cur)), cur.inside and "" or " |cff8E939B밖|r", Money(self.miniVal or 0, true), ph, self.miniLim))
+	else
+		f.t:SetText(string.format("|cffFFF468%s|r %d판 끝 %s (%s)  ·  시간당 %s  ·  %s",
+			last.name or "?", #self:SessionRuns(), Money(last.gold + last.best, true), Dur(last.tin), ph, self.miniLim))
+	end
+	f:Show()
+end
+
+-------------------------------------------------------------------------------
+-- 창
+-------------------------------------------------------------------------------
+local W, H = 820, 610
+local function Btn(parent, text, w, fn, h)
+	local b = CreateFrame("Button", nil, parent)
+	b:SetSize(w, h or 24)
+	b.bg = Ink:Round(b, "BACKGROUND", true, false)
+	b.bg:SetAllPoints()
+	b.bg:SetVertexColor(1, 1, 1, 0.06)
+	b.t = Ink:Text(b, F.semi, 11, C.soft, "CENTER")
+	b.t:SetPoint("CENTER")
+	b.t:SetText(text)
+	b:SetScript("OnEnter", function(self)
+		self.bg:SetVertexColor(1, 1, 1, 0.12)
+		if self.tip then
+			GameTooltip:SetOwner(self, "ANCHOR_TOP")
+			GameTooltip:AddLine(self.tip, 1, 1, 1, true)
+			GameTooltip:Show()
+		end
+	end)
+	b:SetScript("OnLeave", function(self) self.bg:SetVertexColor(1, 1, 1, 0.06); GameTooltip:Hide() end)
+	b:RegisterForClicks("AnyUp")
+	b:SetScript("OnClick", fn)
+	return b
+end
+
+local function Card(parent, w, h)
+	local c = CreateFrame("Frame", nil, parent)
+	c:SetSize(w, h)
+	c.bg = Ink:Round(c, "BACKGROUND", true, false)
+	c.bg:SetAllPoints()
+	c.bg:SetVertexColor(1, 1, 1, 0.035)
+	c.label = Ink:Text(c, F.semi, 11, C.muted, "LEFT")
+	c.label:SetPoint("TOPLEFT", 12, -10)
+	c.value = Ink:Text(c, F.bold, 18, C.text, "LEFT")
+	c.value:SetPoint("TOPLEFT", c.label, "BOTTOMLEFT", 0, -6)
+	c.value:SetWidth(w - 24)
+	c.sub = Ink:Text(c, F.sans, 10, C.muted, "LEFT")
+	c.sub:SetPoint("TOPLEFT", c.value, "BOTTOMLEFT", 0, -5)
+	c.sub:SetWidth(w - 24)
+	c:EnableMouse(true)
+	c:SetScript("OnEnter", function(self)
+		if not self.tipFn then return end
+		GameTooltip:SetOwner(self, "ANCHOR_BOTTOM")
+		self.tipFn(GameTooltip)
+		GameTooltip:Show()
+	end)
+	c:SetScript("OnLeave", function() GameTooltip:Hide() end)
+	return c
+end
+
+local COLS = { { "#", 28, "RIGHT" }, { "던전", 150, "LEFT" }, { "시작", 72, "LEFT" }, { "걸린 시간", 76, "LEFT" },
+	{ "골드", 104, "RIGHT" }, { "아이템", 112, "RIGHT" }, { "합계", 116, "RIGHT" }, { "시간당", 104, "RIGHT" } }
+
+function M:Build()
+	local f = CreateFrame("Frame", "FOAFarmFrame", Ink.root)
+	f:SetSize(W, H)
+	f:SetPoint("CENTER", 0, 30)
+	f:SetFrameStrata("HIGH")
+	f:SetClampedToScreen(true)
+	f:Hide()
+	f.bg = Ink:Round(f, "BACKGROUND", false, false)
+	f.bg:SetAllPoints()
+	f.bg:SetVertexColor(0.04, 0.045, 0.06, 0.97)
+	f.bd = Ink:Round(f, "BORDER", false, true)
+	f.bd:SetAllPoints()
+	f.bd:SetVertexColor(1, 1, 1, 0.08)
+	f:SetMovable(true)
+	f:EnableMouse(true)
+	f:RegisterForDrag("LeftButton")
+	f:SetScript("OnDragStart", f.StartMoving)
+	f:SetScript("OnDragStop", f.StopMovingOrSizing)
+	tinsert(UISpecialFrames, "FOAFarmFrame")
+
+	f.eyebrow = Ink:Text(f, F.semi, 10, C.accent, "LEFT")
+	f.eyebrow:SetPoint("TOPLEFT", 20, -16)
+	f.eyebrow:SetText("FARMING")
+	f.title = Ink:Text(f, F.bold, 18, C.text, "LEFT")
+	f.title:SetPoint("TOPLEFT", f.eyebrow, "BOTTOMLEFT", 0, -4)
+	f.title:SetText("앵벌이 정산")
+	f.sub = Ink:Text(f, F.sans, 11, C.muted, "LEFT")
+	f.sub:SetPoint("TOPLEFT", f.title, "BOTTOMLEFT", 0, -4)
+	f.sub:SetWidth(W - 330)
+
+	f.close = Btn(f, "닫기", 56, function() f:Hide() end)
+	f.close:SetPoint("TOPRIGHT", -16, -16)
+	f.newSess = Btn(f, "정산 새로", 76, function() M:NewSession() end)
+	f.newSess.tip = "지금까지 판을 지난 정산으로 넘기고 새로 계산해요 (두 시간 넘게 안 돌면 저절로 새로 시작해요)"
+	f.newSess:SetPoint("RIGHT", f.close, "LEFT", -6, 0)
+	f.endRun = Btn(f, "판 끝내기", 76, function()
+		if M:DB().cur then M:Finish("manual") else Say("지금 진행 중인 판이 없어요") end
+	end)
+	f.endRun.tip = "지금 판을 여기서 끊어요 · 보통은 초기화하면 저절로 끝나요 (초기화 메시지를 못 본 파티원일 때 · 다음에 들어가면 새 판)"
+	f.endRun:SetPoint("RIGHT", f.newSess, "LEFT", -6, 0)
+
+	-- 위 카드 4개
+	local cw = math.floor((W - 32 - 30) / 4)
+	f.cards = {}
+	for i = 1, 4 do
+		local c = Card(f, cw, 78)
+		c:SetPoint("TOPLEFT", 16 + (i - 1) * (cw + 10), -86)
+		f.cards[i] = c
+	end
+	f.cards[1].label:SetText("이번 판")
+	f.cards[2].label:SetText("판당 평균")
+	f.cards[3].label:SetText("시간당")
+	f.cards[4].label:SetText("이번 정산 합계")
+
+	-- 입장 제한 · 귀속
+	local hw = math.floor((W - 32 - 10) / 2)
+	local lim = Card(f, hw, 96)
+	lim:SetPoint("TOPLEFT", 16, -174)
+	lim.label:SetText("인스 입장 · 최근 한 시간")
+	lim.value:SetWidth(70)
+	lim.pips = {}
+	for i = 1, LIMIT do
+		local p = Ink:Round(lim, "ARTWORK", true, false)
+		p:SetSize(18, 8)
+		p:SetPoint("LEFT", lim.value, "RIGHT", 6 + (i - 1) * 22, 0)
+		lim.pips[i] = p
+	end
+	lim.sub2 = Ink:Text(lim, F.sans, 10, C.dim, "LEFT")
+	lim.sub2:SetPoint("TOPLEFT", lim.sub, "BOTTOMLEFT", 0, -4)
+	lim.sub2:SetWidth(hw - 24)
+	f.lim = lim
+	local lk = Card(f, hw, 96)
+	lk:SetPoint("TOPLEFT", lim, "TOPRIGHT", 10, 0)
+	lk.label:SetText("귀속 · 초기화")
+	lk.value:Hide(); lk.sub:Hide()
+	lk.lines = {}
+	for i = 1, 4 do
+		local t = Ink:Text(lk, F.sans, 11, C.soft, "LEFT")
+		t:SetPoint("TOPLEFT", lk.label, "BOTTOMLEFT", 0, -6 - (i - 1) * 16)
+		t:SetWidth(hw - 24)
+		lk.lines[i] = t
+	end
+	f.lk = lk
+
+	-- 판 목록
+	local top = -284
+	f.head = {}
+	local x = 16
+	for i, col in ipairs(COLS) do
+		local t = Ink:Text(f, F.semi, 10, C.muted, col[3])
+		t:SetPoint("TOPLEFT", x + 6, top)
+		t:SetWidth(col[2] - 8)
+		t:SetText(col[1])
+		f.head[i] = t
+		x = x + col[2]
+	end
+	f.rows = {}
+	for i = 1, ROWS do
+		local r = CreateFrame("Button", nil, f)
+		r:SetSize(W - 32, 26)
+		r:SetPoint("TOPLEFT", 16, top - 18 - (i - 1) * 28)
+		r.bg = Ink:Round(r, "BACKGROUND", true, false)
+		r.bg:SetAllPoints()
+		r.bg:SetVertexColor(1, 1, 1, 0.025)
+		r.c = {}
+		local cx = 0
+		for j, col in ipairs(COLS) do
+			local t = Ink:Text(r, j == 2 and F.semi or F.sans, 12, j == 1 and C.dim or C.soft, col[3])
+			t:SetPoint("LEFT", cx + 6, 0)
+			t:SetWidth(col[2] - 8)
+			r.c[j] = t
+			cx = cx + col[2]
+		end
+		r:SetScript("OnEnter", function(self) self.bg:SetVertexColor(1, 1, 1, 0.07); M:RowTip(self) end)
+		r:SetScript("OnLeave", function(self) self.bg:SetVertexColor(1, 1, 1, 0.025); GameTooltip:Hide() end)
+		f.rows[i] = r
+	end
+	f.empty = Ink:Text(f, F.sans, 12, C.muted, "LEFT")
+	f.empty:SetPoint("TOPLEFT", 30, top - 34)
+	f.empty:SetWidth(W - 80)
+	f.empty:SetWordWrap(true)
+	f:EnableMouseWheel(true)
+	f:SetScript("OnMouseWheel", function(_, d) M.ofs = math.max(0, (M.ofs or 0) - d * 3); M:Paint() end)
+
+	-- 아래
+	f.mode = Btn(f, "", 236, function()
+		Ink.db.farmValue = (Ink.db.farmValue == "vendor") and "ah" or "vendor"
+		M.miniVal = nil
+		M:Paint()
+		M:PaintMini()
+	end)
+	f.mode:SetPoint("BOTTOMLEFT", 16, 14)
+	f.mode.tip = "경매장 시세: FOA 경매장 가격 스캔으로 기억한 최저 단가에서 수수료 5%를 뺀 값 (상인가보다 낮으면 상인가) · 귀속 · 회색 아이템은 늘 상인가 · 끝난 판은 끝날 때 값으로 남아요"
+	f.foot = Ink:Text(f, F.sans, 10, C.dim, "LEFT")
+	f.foot:SetPoint("LEFT", f.mode, "RIGHT", 12, 0)
+	f.foot:SetWidth(W - 290)
+	f.foot:SetWordWrap(true)
+	f.foot:SetText("같은 인스턴스 = 한 판 (죽거나 잠깐 나와도) · 초기화하면 새 판 · 두 시간 쉬면 정산 새로 · 밖에서 판 것 · 수리비는 안 셈")
+	self.frame = f
+	return f
+end
+
+local function Paint3(t, col) t:SetTextColor(col[1], col[2], col[3]) end
+
+function M:Paint()
+	local f = self.frame
+	if not (f and f:IsShown()) then return end
+	local fm = self:DB()
+	local cur = fm.cur
+	local now = Now()
+	local farmCur = cur and cur.farm and cur or nil
+
+	local status
+	if Ink.db.farm == false then
+		status = "|cffFF6B5E꺼져 있어요 · 설정 > 던전 > 앵벌이 정산|r"
+	elseif farmCur and farmCur.inside then
+		status = "지금 |cffFFF468" .. (farmCur.name or "?") .. "|r 안 · 나와서 초기화하면 이 판이 끝나요"
+	elseif farmCur then
+		status = (farmCur.name or "?") .. "에서 나옴 · 초기화하고 들어가면 새 판 (그대로 들어가면 같은 판)"
+	elseif cur and cur.inside then
+		status = (cur.name or "?") .. " (공격대) · 판 정산에서 빼요 · 설정에서 \"공격대도 앵벌이로\""
+	else
+		status = "던전에 들어가면 저절로 시작해요"
+	end
+	f.sub:SetText(status)
+	f.mode.t:SetText(Ink.db.farmValue == "vendor" and "아이템 값: 상인가만" or "아이템 값: 경매장 시세 (없으면 상인가)")
+
+	-- 카드 1: 이번 판
+	local c1 = f.cards[1]
+	if farmCur then
+		local d, tin = self:Value(self:CurRaw(farmCur)), self:CurTime(farmCur)
+		c1.value:SetText(Money(d.total, true))
+		c1.sub:SetText((farmCur.name or "?") .. " · " .. Dur(tin) .. (farmCur.inside and "" or " · 밖"))
+		c1.tipFn = function(tt) M:LootTip(tt, farmCur.name, d.gold, d.best, d.vend, d.lines, tin) end
+	else
+		c1.value:SetText("—")
+		c1.sub:SetText("진행 중인 판 없음")
+		c1.tipFn = nil
+	end
+	-- 카드 2: 판당 평균
+	local avg, avgT, nr = self:Average()
+	f.cards[2].value:SetText(avg and Money(avg, true) or "—")
+	f.cards[2].sub:SetText(avg and ("끝낸 판 " .. nr .. "개 · 한 판 " .. Dur(avgT)) or "판을 하나 끝내면 나와요")
+	f.cards[2].tipFn = function(tt)
+		tt:AddLine("던전별 (최근 " .. #fm.runs .. "판)", 1, 0.96, 0.41)
+		local list = M:ByDungeon()
+		if #list == 0 then tt:AddLine("아직 끝낸 판이 없어요", 0.7, 0.72, 0.75) end
+		for i = 1, math.min(8, #list) do
+			local x = list[i]
+			tt:AddDoubleLine(string.format("%s %d판 · 한 판 %s", x.name, x.n, Dur(x.tin / x.n)),
+				string.format("판당 %s%s", Money(x.v / x.n, true), x.tin >= 300 and ("  · 시간당 " .. Money(x.v * 3600 / x.tin)) or ""),
+				0.85, 0.86, 0.88, 0.95, 0.94, 0.9)
+		end
+		tt:AddLine("시간당 = 던전 안에 있던 시간 기준", 0.56, 0.58, 0.61)
+	end
+	-- 카드 3 · 4: 정산
+	local st, el = self:SessionTotal()
+	local ph = (st and el and el >= 300) and st.total * 3600 / el or nil
+	f.cards[3].value:SetText(ph and Money(ph, true) or "—")
+	f.cards[3].sub:SetText(st and ("정산 " .. Dur(el) .. "째" .. (el < 300 and " · 5분 지나면 나와요" or " · 걷는 시간 포함")) or "정산 전")
+	f.cards[3].tipFn = function(tt)
+		tt:AddLine("시간당 = 이번 정산 합계 ÷ 정산 시작부터 걸린 시간", 1, 1, 1, true)
+		tt:AddLine("판 사이 초기화하러 걷는 시간까지 들어가요 · 밖에서 오래 쉬는 동안은 멈춰 있어요", 0.7, 0.72, 0.75, true)
+		if st and st.tin >= 300 then tt:AddLine("던전 안에 있던 시간만 치면 시간당 " .. Money(st.total * 3600 / st.tin, true), 0.44, 0.83, 0.6) end
+	end
+	f.cards[4].value:SetText(st and Money(st.total, true) or "—")
+	f.cards[4].sub:SetText(st and ("골드 " .. Money(st.gold, true) .. " · 템 " .. Money(st.best, true)) or "첫 판에 시작해요")
+	f.cards[4].tipFn = function(tt)
+		if st then M:LootTip(tt, "이번 정산 (" .. (#M:SessionRuns() + ((farmCur and farmCur.sid == (fm.sess and fm.sess.sid)) and 1 or 0)) .. "판)", st.gold, st.best, st.vend, st.lines, el) end
+		local h = fm.hist
+		if #h > 0 then
+			tt:AddLine(" ")
+			tt:AddLine("지난 정산", 0.89, 0.75, 0.48)
+			for i = 1, math.min(6, #h) do
+				local x = h[i]
+				tt:AddDoubleLine(When(x.t0) .. " · " .. (x.where or "") .. " " .. x.n .. "판 · " .. Dur(x.t1 - x.t0),
+					Money(x.total, true) .. (x.ph and ("  (시간당 " .. Money(x.ph) .. ")") or ""), 0.75, 0.77, 0.8, 0.95, 0.94, 0.9)
+			end
+		end
+	end
+
+	-- 입장 제한
+	local L = self:Limit(now)
+	local lim = f.lim
+	local full = L.n >= LIMIT
+	local warn = full or L.all >= LIMIT
+	lim.value:SetText(string.format("%d / %d", L.n, LIMIT))
+	Paint3(lim.value, full and C.orange or C.text)
+	for i, p in ipairs(lim.pips) do
+		local col = full and C.orange or C.accent
+		if i <= L.n then p:SetVertexColor(col[1], col[2], col[3], 0.9) else p:SetVertexColor(1, 1, 1, 0.1) end
+	end
+	if full and L.next then
+		lim.sub:SetText("|cffFFB75A꽉 찼어요|r · 다음 자리 " .. When(L.next) .. " (" .. Dur(L.next - now) .. " 뒤)")
+	elseif L.n > 0 then
+		lim.sub:SetText(string.format("새 인스턴스 %d번 더 · 가장 오래된 입장이 %s에 빠져요", LIMIT - L.n, When(L.oldest + WINDOW)))
+	else
+		lim.sub:SetText("최근 한 시간 동안 새로 들어간 인스턴스가 없어요")
+	end
+	local extra = {}
+	if L.all > L.n then
+		extra[#extra + 1] = (warn and not full and "|cffFFB75A" or "") .. "계정 전체 " .. L.all .. "번" .. ((L.all >= LIMIT and L.nextAll) and (" · 계정 기준이면 " .. When(L.nextAll)) or "") .. (warn and not full and "|r" or "")
+	end
+	if L.blocked then extra[#extra + 1] = "|cffFF6B5E게임이 막음 " .. Dur(now - L.blocked) .. " 전|r" end
+	local parts = {}
+	for name, n in pairs(L.per) do parts[#parts + 1] = name .. " " .. n end
+	table.sort(parts)
+	if #parts > 0 then extra[#extra + 1] = table.concat(parts, " · ") end
+	lim.sub2:SetText(#extra > 0 and table.concat(extra, "  ·  ") or "이미 있던 인스턴스에 다시 들어가는 건 안 세요")
+	lim.tipFn = function(tt)
+		tt:AddLine("인스 입장 제한 (포에버)", 1, 0.96, 0.41)
+		tt:AddLine("새 인스턴스에 들어갈 때마다 하나 · 한 시간이 지나면 하나씩 빠져요 (2026-11-20 핫픽스부터 한 시간 5번 · 하루 제한 없음)", 0.85, 0.86, 0.88, true)
+		tt:AddLine("캐릭터 기준인지 계정 기준인지 발표가 없어서 이 캐릭터와 계정 전체(FOA 를 쓴 캐릭터)를 같이 보여 줘요", 0.7, 0.72, 0.75, true)
+		if #L.rows > 0 then
+			tt:AddLine(" ")
+			for _, e in ipairs(L.rows) do
+				local who = e.c == L.me and "" or (" |cff8E939B" .. (e.c or "?"):gsub("%-.*$", "") .. "|r")
+				tt:AddDoubleLine(When(e.t) .. "  " .. (e.name or "?") .. who, When(e.t + WINDOW) .. "에 빠짐 (" .. Dur(e.t + WINDOW - now) .. " 뒤)",
+					0.85, 0.86, 0.88, 0.7, 0.72, 0.75)
+			end
+		end
+		tt:AddLine(" ")
+		tt:AddLine("FOA 를 켜기 전이나 다른 컴퓨터에서 들어간 건 몰라요 · 게임이 막으면 그 시각도 기록해요", 0.56, 0.58, 0.61, true)
+	end
+
+	-- 귀속 · 초기화
+	local lines = {}
+	for _, x in ipairs(self:Lockouts()) do
+		local prog = (x.enc and x.enc > 0) and string.format(" %d/%d", x.prog or 0, x.enc) or ""
+		lines[#lines + 1] = string.format("|cffF3F2EE%s|r%s · %s (%s 뒤)", x.name, prog, When(x.at), Dur(x.at - now))
+		if #lines >= 3 then break end
+	end
+	if #lines == 0 then lines[1] = "귀속된 인스턴스 없음" end
+	local wk, dy = UntilReset("GetSecondsUntilWeeklyReset"), UntilReset("GetSecondsUntilDailyReset")
+	local rl = {}
+	if wk then rl[#rl + 1] = "주간 초기화 " .. When(now + wk) .. " (" .. Dur(wk) .. " 뒤)" end
+	if dy then rl[#rl + 1] = "일일 " .. When(now + dy) end
+	if #rl > 0 then lines[#lines + 1] = "|cff8E939B" .. table.concat(rl, " · ") .. "|r" end
+	for i, t in ipairs(f.lk.lines) do t:SetText(lines[i] or "") end
+
+	-- 판 목록 (진행 중인 판이 맨 위)
+	local list = {}
+	if farmCur then
+		local cd = self:Value(self:CurRaw(farmCur))
+		list[1] = { live = true, name = farmCur.name, t0 = farmCur.t0, tin = self:CurTime(farmCur), gold = cd.gold, best = cd.best, vend = cd.vend,
+			lines = cd.lines, inside = farmCur.inside }
+	end
+	local runs = self:SessionRuns()
+	for _, r in ipairs(runs) do list[#list + 1] = r end
+	self.ofs = math.min(self.ofs or 0, math.max(0, #list - ROWS))
+	for i, row in ipairs(f.rows) do
+		local idx = (self.ofs or 0) + i
+		local r = list[idx]
+		row:SetShown(r ~= nil)
+		row.r = r
+		if r then
+			local v = r.gold + r.best
+			row.c[1]:SetText(r.live and "▶" or tostring(#runs - (idx - (farmCur and 2 or 1))))
+			row.c[2]:SetText(r.name or "?")
+			Paint3(row.c[2], r.live and C.accent or C.text)
+			row.c[3]:SetText(HM(r.t0))
+			row.c[4]:SetText(Dur(r.tin) .. (r.live and not r.inside and " · 밖" or ""))
+			row.c[5]:SetText(Money(r.gold, true))
+			row.c[6]:SetText(Money(r.best, true))
+			row.c[7]:SetText(Money(v, true))
+			row.c[8]:SetText((r.tin or 0) >= 60 and Money(v * 3600 / r.tin) or "—")
+		end
+	end
+	f.empty:SetShown(#list == 0)
+	f.empty:SetText("아직 정산할 판이 없어요.\n던전에 들어가면 저절로 판이 시작되고, 나와서 초기화하면 한 판으로 정리돼요.")
+end
+
+function M:LootTip(tt, title, gold, best, vend, lines, sec)
+	tt:AddDoubleLine(title or "", Money(gold + best, true), 1, 0.96, 0.41, 1, 0.96, 0.41)
+	tt:AddDoubleLine("골드 (주운 돈 · 안에서 판 돈)", Money(gold, true), 0.75, 0.77, 0.8, 0.95, 0.94, 0.9)
+	tt:AddDoubleLine("아이템 (늘어난 것 - 쓴 것)", Money(best, true), 0.75, 0.77, 0.8, 0.95, 0.94, 0.9)
+	if vend and math.floor(vend + 0.5) ~= math.floor(best + 0.5) then
+		tt:AddDoubleLine("  다 상인에게 팔면", Money(vend, true), 0.56, 0.58, 0.61, 0.7, 0.72, 0.75)
+	end
+	if sec and sec > 0 then tt:AddDoubleLine("시간", Dur(sec), 0.56, 0.58, 0.61, 0.7, 0.72, 0.75) end
+	local shown = 0
+	for _, l in ipairs(lines or {}) do
+		if shown >= 12 then break end
+		if (l[3] or 0) ~= 0 then
+			local _, _, name, q = self:Unit(l[1])
+			local col = ITEM_QUALITY_COLORS and q and ITEM_QUALITY_COLORS[q]
+			if shown == 0 then tt:AddLine(" ") end
+			tt:AddDoubleLine((name or ("아이템 " .. l[1])) .. (l[2] ~= 1 and (" x" .. l[2]) or "") .. (l[4] and " |cff8E939B경매|r" or ""),
+				Money(l[3], true), col and col.r or 0.85, col and col.g or 0.85, col and col.b or 0.85, 0.95, 0.94, 0.9)
+			shown = shown + 1
+		end
+	end
+end
+
+function M:RowTip(row)
+	local r = row.r
+	if not r then return end
+	GameTooltip:SetOwner(row, "ANCHOR_RIGHT")
+	if r.live then
+		self:LootTip(GameTooltip, (r.name or "?") .. " (진행 중)", r.gold, r.best, r.vend, r.lines, r.tin)
+	else
+		self:LootTip(GameTooltip, r.name or "?", r.gold, r.best, r.vend, r.top, r.tin)
+		GameTooltip:AddLine(When(r.t0) .. " ~ " .. When(r.t1) .. " · 안에 있던 시간 " .. Dur(r.tin) .. " · 아이템은 값 큰 8개까지", 0.56, 0.58, 0.61)
+	end
+	GameTooltip:Show()
+end
+
+function M:PaintAll()
+	self.miniVal = nil
+	self:PaintMini()
+	if self.frame and self.frame:IsShown() then
+		if self.paintQueued then return end
+		self.paintQueued = true
+		C_Timer.After(0.25, function() M.paintQueued = nil; M:Paint() end)
+	end
+end
+
+function M:NewSession()
+	local fm = self:DB()
+	local cur = fm.cur
+	local inside = cur and cur.farm and cur.inside
+	local info = inside and { name = cur.name, map = cur.map, kind = cur.kind }
+	local zuid = inside and cur.zuid
+	if cur and cur.farm then self:Finish("end") end
+	self:Archive()
+	if inside then
+		self:StartRun(info, Snapshot(), Now(), "same")   -- 안에 있으면 지금부터 새 판 (같은 인스턴스라 입장은 안 센다)
+		fm.cur.zuid = zuid
+	end
+	Say("정산을 새로 시작해요")
+	self:PaintAll()
+end
+
+function M:Open()
+	local f = self.frame or self:Build()
+	f:Show()
+	if RequestRaidInfo then pcall(RequestRaidInfo) end
+	self:Paint()
+end
+
+function M:Toggle()
+	local f = self.frame or self:Build()
+	if f:IsShown() then f:Hide() else self:Open() end
+end
+
+function M:SayLimit()
+	local L = self:Limit()
+	local s = string.format("인스 입장 최근 한 시간 %d / %d", L.n, LIMIT)
+	if L.n >= LIMIT and L.next then s = s .. " · 다음 자리 " .. When(L.next) .. " (" .. Dur(L.next - Now()) .. " 뒤)"
+	elseif L.oldest then s = s .. " · 가장 오래된 입장이 " .. When(L.oldest + WINDOW) .. "에 빠져요" end
+	if L.all > L.n then s = s .. " · 계정 전체 " .. L.all end
+	Say(s)
+end
+
+-------------------------------------------------------------------------------
+function M:Init()
+	self:DB()
+	self:BuildMini()
+	local e = CreateFrame("Frame")
+	local evs = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "CHAT_MSG_SYSTEM", "UI_ERROR_MESSAGE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
+		"PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UPDATE_INSTANCE_INFO", "GET_ITEM_INFO_RECEIVED" }
+	for _, ev in ipairs(evs) do pcall(e.RegisterEvent, e, ev) end
+	local function enter() local ok, err = pcall(M.OnEnterWorld, M); if not ok then Ink:LogError("Farm.Enter: " .. tostring(err)) end end
+	e:SetScript("OnEvent", function(_, ev, a1, a2)
+		if Ink.db.farm == false and ev ~= "UPDATE_INSTANCE_INFO" then return end
+		local c = M:DB().cur
+		if c and c.inside and ev ~= "PLAYER_ENTERING_WORLD" and ev ~= "ZONE_CHANGED_NEW_AREA" then c.seen = Now() end
+		local ok, err = pcall(function()
+			if ev == "PLAYER_ENTERING_WORLD" then
+				C_Timer.After(1, enter)      -- 가방 · 돈 정보가 다 올라온 뒤에
+				C_Timer.After(4, enter)
+			elseif ev == "ZONE_CHANGED_NEW_AREA" then
+				M:OnEnterWorld()
+			elseif ev == "CHAT_MSG_SYSTEM" then
+				M:OnSystem(a1)
+			elseif ev == "UI_ERROR_MESSAGE" then
+				M:OnSystem(type(a2) == "string" and a2 or a1)
+			elseif ev == "PLAYER_TARGET_CHANGED" then
+				M:CheckGUID("target")
+			elseif ev == "UPDATE_MOUSEOVER_UNIT" then
+				M:CheckGUID("mouseover")
+			elseif ev == "NAME_PLATE_UNIT_ADDED" then
+				if type(a1) == "string" then M:CheckGUID(a1) end
+			elseif ev == "GET_ITEM_INFO_RECEIVED" then
+				if M.frame and M.frame:IsShown() then M:PaintAll() end
+			else
+				M:PaintAll()
+			end
+		end)
+		if not ok then Ink:LogError("Farm." .. ev .. ": " .. tostring(err)) end
+	end)
+	C_Timer.NewTicker(15, function() local ok, err = pcall(M.Tick, M); if not ok then Ink:LogError("Farm.Tick: " .. tostring(err)) end end)
+	C_Timer.After(5, function()
+		if RequestRaidInfo then pcall(RequestRaidInfo) end
+		for _, r in ipairs(M:DB().runs) do if r.raw then M:Revalue(r, 2) end end
+	end)
+	local key = CreateFrame("Button", "FOAFarmKey", UIParent)
+	key:Hide()
+	key:SetScript("OnClick", function() M:Toggle() end)
+	SLASH_FOAFARM1 = "/앵벌"
+	SLASH_FOAFARM2 = "/앵벌이"
+	SLASH_FOAFARM3 = "/foafarm"
+	SlashCmdList.FOAFARM = function(msg)
+		msg = strtrim and strtrim(msg or "") or (msg or "")
+		if msg == "끝" or msg == "end" then
+			if M:DB().cur then M:Finish("manual") else Say("지금 진행 중인 판이 없어요") end
+		elseif msg == "새로" or msg == "new" then M:NewSession()
+		elseif msg == "입장" or msg == "limit" then M:SayLimit()
+		else M:Toggle() end
+	end
+end
+_G["BINDING_NAME_CLICK FOAFarmKey:LeftButton"] = "앵벌이 정산 열기 · 닫기"
