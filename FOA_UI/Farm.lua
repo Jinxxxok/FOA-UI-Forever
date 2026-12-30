@@ -5,6 +5,8 @@
 --  · 수익 = 안에 있던 동안의 골드 변화 + 가방 · 착용 아이템 변화 (들어갈 때 → 나올 때, 여러 번 들락거리면 합)
 --    밖에서 판 것 · 수리비 · 은행에 넣은 것은 안 셈
 --    늘어난 아이템: 귀속이 아니면 FOA 경매장 시세(가격 스캔 · 수수료 5% 뺌)와 상인가 중 큰 값 · 귀속 · 회색 · 시세 없음 = 상인가
+--      매물이 3개 미만(또는 매물 수를 모르는 예전 스캔)이면 상인가 25배 · 5골드까지만 (혼자 터무니없게 올린 최저가 막기)
+--    들어갈 때 · 나올 때 가방은 로딩 전에 다 읽힌 묶음으로 (로딩 중엔 가방 · 착용 · 돈이 비어 보일 수 있다)
 --    줄어든 아이템(물약 · 음식 · 화살): 상인가만큼 빼기 · 안에서 상인에게 판 것은 골드로 들어오고 아이템은 빠져서 맞는다
 --  · 정산 = 판 여러 개 묶음. 첫 판에 저절로 시작 · 두 시간 넘게 안 돌면 다음 판에서 새로 · "정산 새로" 로 직접
 --    시간당 = 정산 합계 ÷ 정산 시작부터 (안에 있으면 지금 · 밖이면 마지막으로 나온 때)까지 · 판 사이 걷는 시간 포함
@@ -100,7 +102,12 @@ M.When = When
 -------------------------------------------------------------------------------
 function M:DB()
 	local f = Ink.cdb.farm
-	if type(f) ~= "table" then f = {}; Ink.cdb.farm = f end
+	if type(f) ~= "table" then f = { v = 2 }; Ink.cdb.farm = f end
+	if (f.v or 1) < 2 then
+		-- 0.79.0 ~ 0.79.1: 로딩 중 읽은 가방 · 터무니없는 경매 최저가로 값이 부풀 수 있었다 → 판 · 정산 기록만 새로 (입장 기록은 그대로)
+		f.bak079 = { runs = f.runs, hist = f.hist, sess = f.sess, cur = f.cur, t = time() }
+		f.runs, f.hist, f.sess, f.cur, f.v = {}, {}, nil, nil, 2
+	end
 	f.runs = f.runs or {}
 	f.hist = f.hist or {}
 	f.zmap = f.zmap or {}
@@ -120,25 +127,55 @@ M.CharKey = CharKey
 -- 가방 · 착용 아이템 (아이템 번호 → 개수) + 골드
 --  화살 칸(0)은 가방 속 화살을 가리킬 뿐이라 세지 않는다
 -------------------------------------------------------------------------------
+--  ok: 다 읽혔나 (가방 칸 수 - 빈 칸 수 = 읽은 아이템 칸) · eq: 착용 칸 수
 local function Snapshot()
 	local items = {}
 	local function add(id, n) if id then items[id] = (items[id] or 0) + (n or 1) end end
 	local last = (NUM_BAG_SLOTS or 4) + (NUM_REAGENTBAG_SLOTS or 0)
+	local total, used, expect, eq = 0, 0, 0, 0
 	if C_Container and C_Container.GetContainerNumSlots then
 		for bag = 0, last do
 			local n = C_Container.GetContainerNumSlots(bag) or 0
+			total = total + n
+			local free = C_Container.GetContainerNumFreeSlots and C_Container.GetContainerNumFreeSlots(bag)
+			if type(free) == "number" then expect = expect + math.max(0, n - free) end
 			for slot = 1, n do
 				local info = C_Container.GetContainerItemInfo(bag, slot)
-				if info and info.itemID then add(plain(info.itemID), plain(info.stackCount) or 1) end
+				local id = info and plain(info.itemID)
+				if id then add(id, plain(info.stackCount) or 1); used = used + 1 end
 			end
 		end
 	end
 	if GetInventoryItemID then
-		for inv = 1, 19 do add(plain(GetInventoryItemID("player", inv)), 1) end
+		for inv = 1, 19 do
+			local id = plain(GetInventoryItemID("player", inv))
+			if id then add(id, 1); eq = eq + 1 end
+		end
 	end
-	return { m = (GetMoney and GetMoney()) or 0, i = items }
+	return { m = (GetMoney and GetMoney()) or 0, i = items }, total > 0 and used >= expect, eq
 end
 M.Snapshot = Snapshot
+
+-- 화면 넘어갈 때(로딩) 게임이 가방 · 착용 · 돈을 다시 받는 동안 읽으면 비어 보일 수 있다
+--  → 로딩 밖에서 다 읽힌 마지막 묶음(stable)을 들어갈 때 · 나올 때 기준으로 쓴다
+function M:Stabilize()
+	if self.loading then return end
+	local snap, ok, eq = Snapshot()
+	if not ok then return end
+	local prev = self.stable
+	if prev then
+		if (prev.eq or 0) >= 5 and eq == 0 then return end
+		if (snap.m or 0) == 0 and (prev.snap.m or 0) > 10000 then return end
+	end
+	self.stable = { snap = snap, t = Now(), eq = eq }
+	local cur = self:DB().cur
+	if cur and cur.inside and cur.baseLate then cur.sE, cur.baseLate = snap, nil end
+	if cur and not cur.inside and cur.pendExit then self:ResolveExit(cur, snap) end
+end
+function M:Fresh()
+	if self.loading and self.stable then return self.stable.snap end
+	return Snapshot()
+end
 
 -- a → b 개수 변화 (0 은 빼고)
 local function RawDiff(a, b)
@@ -175,16 +212,25 @@ local function ItemInfo(id)
 	return name, q, sell or 0, bind, link, tex
 end
 
--- 한 개 값: 상인가 · 경매장(수수료 뺀 값 · 못 파는 것은 nil) · 이름 · 등급
+-- 한 개 값: 상인가 · 경매장(수수료 뺀 값 · 못 파는 것은 nil) · 이름 · 등급 · 매물이 적어 낮춰 셌나
+--  경매 최저가는 매물이 3개 이상일 때만 그대로 · 한두 개뿐이거나 매물 수를 모르면(예전 스캔)
+--  상인가 25배 · 5골드 중 큰 값까지만 (혼자 999만 골드에 올린 것 같은 터무니없는 값이 판을 부풀리지 않게)
+local THIN_N, THIN_MUL, THIN_MIN = 3, 25, 50000
 function M:Unit(id)
 	local name, q, sell, bind = ItemInfo(id)
 	if not name then return end
-	local ah
+	local ah, thin
 	if Ink.db.farmValue ~= "vendor" and not NO_AH[bind or 0] and (q or 0) >= 1 and ns.AHPrice then
-		local ok, p = pcall(ns.AHPrice, id)
-		if ok and type(p) == "number" and p > 0 then ah = p * AH_CUT end
+		local ok, p, _, _, n = pcall(ns.AHPrice, id)
+		if ok and type(p) == "number" and p > 0 then
+			if not (type(n) == "number" and n >= THIN_N) then
+				local cap = math.max((sell or 0) * THIN_MUL, THIN_MIN)
+				if p > cap then p, thin = cap, true end
+			end
+			ah = p * AH_CUT
+		end
 	end
-	return sell, ah, name, q
+	return sell, ah, name, q, thin
 end
 
 -- 개수 변화 → 값: 골드 · 아이템(높게) · 아이템(상인가) · 줄(값 큰 순: 번호 · 개수 · 값 · 경매 시세였나 · 우편)
@@ -192,27 +238,27 @@ end
 function M:Value(raw, mailed)
 	local best, vend, unknown, lines, mail, mailN = 0, 0, 0, {}, 0, 0
 	for id, n in pairs(mailed or {}) do
-		local sell, ah = self:Unit(id)
+		local sell, ah, _, _, thin = self:Unit(id)
 		local l = { id, n, 0, nil, true }
 		if not sell then
 			unknown = unknown + 1
 		elseif n > 0 then
 			local useAh = ah and ah > sell
 			l[3] = math.floor((useAh and ah or sell) * n + 0.5)
-			l[4] = useAh or nil
+			l[4] = useAh and (thin and 2 or 1) or nil
 			best, vend, mail, mailN = best + l[3], vend + sell * n, mail + l[3], mailN + n
 		end
 		lines[#lines + 1] = l
 	end
 	for id, n in pairs(raw.i or {}) do
-		local sell, ah = self:Unit(id)
+		local sell, ah, _, _, thin = self:Unit(id)
 		local l = { id, n, 0 }
 		if not sell then
 			unknown = unknown + 1
 		elseif n > 0 then
 			local useAh = ah and ah > sell
 			l[3] = math.floor((useAh and ah or sell) * n + 0.5)
-			l[4] = useAh or nil
+			l[4] = useAh and (thin and 2 or 1) or nil
 			best, vend = best + l[3], vend + sell * n
 		else
 			l[3] = sell * n
@@ -232,7 +278,7 @@ local function Top(lines, n)
 	local out = {}
 	for _, l in ipairs(lines) do
 		if #out >= (n or 8) then break end
-		if l[3] > 0 then out[#out + 1] = { l[1], l[2], l[3], l[4] and 1 or nil, l[5] and 1 or nil } end
+		if l[3] > 0 then out[#out + 1] = { l[1], l[2], l[3], l[4], l[5] and 1 or nil } end
 	end
 	return out
 end
@@ -342,7 +388,7 @@ function M:SessionTotal()
 		local x = items[key]
 		if not x then x = { l[1], 0, 0, nil, l[5] and true or nil }; items[key] = x end
 		x[2], x[3] = x[2] + l[2], x[3] + l[3]
-		if l[4] then x[4] = true end
+		if l[4] then x[4] = math.max(x[4] or 0, l[4] == true and 1 or l[4]) end
 	end
 	for _, r in ipairs(self:SessionRuns()) do
 		g, b, v, tin = g + r.gold, b + r.best, v + (r.vend or r.best), tin + (r.tin or 0)
@@ -401,7 +447,7 @@ end
 -------------------------------------------------------------------------------
 function M:CurRaw(cur)
 	local r = AddRaw({ m = 0, i = {} }, cur.acc or {})
-	if cur.inside and cur.sE and not cur.paused then AddRaw(r, RawDiff(cur.sE, Snapshot())) end
+	if (cur.inside or cur.pendExit) and cur.sE and not cur.paused then AddRaw(r, RawDiff(cur.sE, self:Fresh())) end
 	return r
 end
 
@@ -442,10 +488,10 @@ function M:Pause(on)
 	local cur = self:DB().cur
 	if not (cur and cur.inside) then return end
 	if on and not cur.paused then
-		if cur.sE then AddRaw(cur.acc, RawDiff(cur.sE, Snapshot())) end
+		if cur.sE then AddRaw(cur.acc, RawDiff(cur.sE, self:Fresh())) end
 		cur.paused = true
 	elseif not on and cur.paused then
-		cur.sE, cur.paused = Snapshot(), nil
+		cur.sE, cur.paused = self:Fresh(), nil
 	end
 end
 function M:CurTime(cur)
@@ -475,12 +521,29 @@ function M:StartRun(info, snap, t, how)
 end
 
 -- 이번에 안에 있던 동안을 판에 더한다
-function M:ExitSegment(tx)
+--  transit: 화면을 넘어온 뒤라 로딩 전 묶음(stable)으로 · 그게 없으면 다 읽힐 때까지 미룬다 (pendExit)
+function M:ExitSegment(tx, transit)
 	local cur = self:DB().cur
 	if not (cur and cur.inside) then return end
-	if cur.sE and not cur.paused then AddRaw(cur.acc, RawDiff(cur.sE, Snapshot())) end
+	local st = self.stable
+	if cur.sE and not cur.paused then
+		if not transit then
+			AddRaw(cur.acc, RawDiff(cur.sE, self:Fresh()))
+		elseif st and st.t >= (cur.tE or 0) then
+			AddRaw(cur.acc, RawDiff(cur.sE, st.snap))
+		else
+			cur.pendExit = true
+		end
+	end
 	cur.tin = (cur.tin or 0) + math.max(0, tx - (cur.tE or tx))
-	cur.inside, cur.tx, cur.sE, cur.cand, cur.paused = false, tx, nil, nil, nil
+	cur.inside, cur.tx, cur.cand, cur.paused = false, tx, nil, nil
+	if not cur.pendExit then cur.sE = nil end
+end
+-- 미뤄 둔 나온 때 계산 (snap: 그때 가방)
+function M:ResolveExit(cur, snap)
+	if not (cur and cur.pendExit) then return end
+	if cur.sE then AddRaw(cur.acc, RawDiff(cur.sE, snap or self:Fresh())) end
+	cur.sE, cur.pendExit = nil, nil
 end
 
 function M:Revalue(r, tries)
@@ -505,6 +568,7 @@ function M:Finish(why)
 	if not cur then return end
 	local t = Now()
 	if cur.inside then self:ExitSegment(t) end
+	self:ResolveExit(cur)
 	fm.cur = nil
 	if not cur.farm then self:PaintAll(); return end
 	local mailed = self:Mailed(cur, cur.acc)
@@ -562,20 +626,23 @@ function M:OnEnterWorld()
 			cur.seen = t
 			return self:PaintAll()
 		end
-		if cur and cur.inside then self:ExitSegment(cur.seen or t) end   -- 나온 기록 없이 다른 인스턴스로
-		local snap = Snapshot()
+		if cur and cur.inside then self:ExitSegment(cur.seen or t, true) end   -- 나온 기록 없이 다른 인스턴스로
+		local snap, late = self.stable and self.stable.snap, nil
+		if not snap then snap, late = Snapshot(), true end
 		if cur and cur.map == map and (t - (cur.tx or t)) < CONTINUE then
+			self:ResolveExit(cur, snap)
 			cur.inside, cur.tE, cur.sE, cur.seen, cur.cand = true, t, snap, t, nil
 			if cur.farm then self:Touch(t) end
 		else
 			if cur then self:Finish("new") end
 			self:StartRun(info, snap, t)
 		end
+		fm.cur.baseLate = late       -- 로딩 전 묶음이 없었다 → 다 읽히면 그걸 기준으로
 	elseif cur and cur.inside then
 		-- 나옴 (안에서 로그아웃한 채 오래 있었으면 마지막으로 본 시각까지만)
 		local tx = t
 		if cur.seen and t - cur.seen > 120 then tx = cur.seen end
-		self:ExitSegment(tx)
+		self:ExitSegment(tx, true)
 		if cur.farm then self:Touch(tx) end
 	end
 	self:PaintAll()
@@ -865,7 +932,7 @@ function M:AddMail(r, items, isCur)
 	end
 	r.top = r.top or {}
 	for _, l in ipairs(v.lines) do
-		if l[3] > 0 then r.top[#r.top + 1] = { l[1], l[2], l[3], l[4] and 1 or nil, 1 } end
+		if l[3] > 0 then r.top[#r.top + 1] = { l[1], l[2], l[3], l[4], 1 } end
 	end
 	table.sort(r.top, function(x, y) if x[3] ~= y[3] then return x[3] > y[3] end return x[1] < y[1] end)
 	while #r.top > 8 do table.remove(r.top) end
@@ -922,6 +989,7 @@ end
 
 function M:Tick()
 	if Ink.db.farm == false then return self:PaintMini() end
+	self:Stabilize()
 	local fm = self:DB()
 	local cur = fm.cur
 	local now = Now()
@@ -1242,7 +1310,7 @@ function M:Build()
 		M:PaintMini()
 	end)
 	f.mode:SetPoint("BOTTOMLEFT", 16, 14)
-	f.mode.tip = "경매장 시세: FOA 경매장 가격 스캔으로 기억한 최저 단가에서 수수료 5%를 뺀 값 (상인가보다 낮으면 상인가) · 귀속 · 회색 아이템은 늘 상인가 · 끝난 판은 끝날 때 값으로 남아요"
+	f.mode.tip = "경매장 시세: FOA 경매장 가격 스캔으로 기억한 최저 단가에서 수수료 5%를 뺀 값 (상인가보다 낮으면 상인가) · 매물이 3개 미만이면 상인가 25배 · 5골드 중 큰 값까지만 · 귀속 · 회색 아이템은 늘 상인가 · 끝난 판은 끝날 때 값으로 남아요"
 	f.foot = Ink:Text(f, F.sans, 10, C.dim, "LEFT")
 	f.foot:SetPoint("LEFT", f.mode, "RIGHT", 12, 0)
 	f.foot:SetWidth(W - 290)
@@ -1440,7 +1508,7 @@ function M:LootTip(tt, title, gold, best, vend, lines, sec)
 			local _, _, name, q = self:Unit(l[1])
 			local col = ITEM_QUALITY_COLORS and q and ITEM_QUALITY_COLORS[q]
 			if shown == 0 then tt:AddLine(" ") end
-			tt:AddDoubleLine((name or ("아이템 " .. l[1])) .. (l[2] ~= 1 and (" x" .. l[2]) or "") .. (l[4] and " |cff8E939B경매|r" or "") .. (l[5] and " |cffE3C07A우편|r" or ""),
+			tt:AddDoubleLine((name or ("아이템 " .. l[1])) .. (l[2] ~= 1 and (" x" .. l[2]) or "") .. (l[4] == 2 and " |cff8E939B경매 · 매물 적어 낮춤|r" or l[4] and " |cff8E939B경매|r" or "") .. (l[5] and " |cffE3C07A우편|r" or ""),
 				Money(l[3], true), col and col.r or 0.85, col and col.g or 0.85, col and col.b or 0.85, 0.95, 0.94, 0.9)
 			shown = shown + 1
 		end
@@ -1480,7 +1548,7 @@ function M:NewSession()
 	if cur and cur.farm then self:Finish("end") end
 	self:Archive()
 	if inside then
-		self:StartRun(info, Snapshot(), Now(), "same")   -- 안에 있으면 지금부터 새 판 (같은 인스턴스라 입장은 안 센다)
+		self:StartRun(info, self:Fresh(), Now(), "same")   -- 안에 있으면 지금부터 새 판 (같은 인스턴스라 입장은 안 센다)
 		fm.cur.zuid = zuid
 	end
 	Say("정산을 새로 시작해요")
@@ -1515,7 +1583,8 @@ function M:Init()
 	local e = CreateFrame("Frame")
 	local evs = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "CHAT_MSG_SYSTEM", "UI_ERROR_MESSAGE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
 		"PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UPDATE_INSTANCE_INFO", "GET_ITEM_INFO_RECEIVED",
-		"ENCOUNTER_LOOT_RECEIVED", "CHAT_MSG_LOOT", "LOOT_OPENED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE" }
+		"ENCOUNTER_LOOT_RECEIVED", "CHAT_MSG_LOOT", "LOOT_OPENED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE",
+		"LOADING_SCREEN_ENABLED", "LOADING_SCREEN_DISABLED", "PLAYER_EQUIPMENT_CHANGED" }
 	for _, ev in ipairs(evs) do pcall(e.RegisterEvent, e, ev) end
 	local function enter() local ok, err = pcall(M.OnEnterWorld, M); if not ok then Ink:LogError("Farm.Enter: " .. tostring(err)) end end
 	e:SetScript("OnEvent", function(_, ev, a1, a2, a3, a4, a5)
@@ -1524,10 +1593,20 @@ function M:Init()
 		if c and c.inside and ev ~= "PLAYER_ENTERING_WORLD" and ev ~= "ZONE_CHANGED_NEW_AREA" then c.seen = Now() end
 		local ok, err = pcall(function()
 			if ev == "PLAYER_ENTERING_WORLD" then
-				C_Timer.After(1, enter)      -- 가방 · 돈 정보가 다 올라온 뒤에
+				-- 로딩 직후 몇 초는 가방 · 착용 · 돈을 다시 받는 중일 수 있다 → 그동안은 로딩 전 묶음을 쓴다
+				M.loading = true
+				M.loadSeq = (M.loadSeq or 0) + 1
+				local seq = M.loadSeq
+				C_Timer.After(1, enter)
+				C_Timer.After(2.5, function() if M.loadSeq == seq then M.loading = false; pcall(M.Stabilize, M) end end)
 				C_Timer.After(4, enter)
+			elseif ev == "LOADING_SCREEN_ENABLED" then
+				M.loading = true
+			elseif ev == "LOADING_SCREEN_DISABLED" then
+				local seq = M.loadSeq
+				C_Timer.After(2.5, function() if M.loadSeq == seq then M.loading = false; pcall(M.Stabilize, M) end end)
 			elseif ev == "ZONE_CHANGED_NEW_AREA" then
-				M:OnEnterWorld()
+				C_Timer.After(1, enter)
 			elseif ev == "CHAT_MSG_SYSTEM" then
 				M:OnSystem(a1)
 			elseif ev == "UI_ERROR_MESSAGE" then
@@ -1556,6 +1635,8 @@ function M:Init()
 					C_Timer.After(0.5, function() M.mailQueued = nil; local ok2, err2 = pcall(M.ScanMail, M); if not ok2 then Ink:LogError("Farm.Mail: " .. tostring(err2)) end end)
 				end
 			else
+				-- 가방 · 돈 · 착용 변화
+				M:Stabilize()
 				M:PaintAll()
 			end
 		end)

@@ -3,6 +3,8 @@
 --  · 평소에 검색 · 둘러본 결과도 조용히 기억해서 갱신
 --  · 아이템 툴팁에 경매장 단가 (묶음이면 묶음 가격도) · 오래된 값은 며칠 전인지 같이
 --  · 다른 기능(전문기술 안내의 재료비)에서 이름이나 번호로 가격을 물어볼 수 있다: ns.AHPrice(itemOrName)
+--    돌려주는 값: 최저 단가 · 기록 시각 · 아이템 번호 · 마지막 전체 스캔에서 본 매물 수 (없으면 nil)
+--    매물이 한두 개뿐이면 최저가가 터무니없을 수 있다 (예: 999만 골드에 올린 것) → 앵벌이 정산은 이 수를 보고 낮춰 센다
 
 local _, ns = ...
 local Ink = ns.Ink
@@ -29,8 +31,8 @@ function M:Store()
 	Ink.db.ah = Ink.db.ah or {}
 	local k = Realm()
 	local s = Ink.db.ah[k]
-	if not s then s = { p = {}, n = {}, t = {}, scan = 0 }; Ink.db.ah[k] = s end
-	s.p, s.n, s.t = s.p or {}, s.n or {}, s.t or {}
+	if not s then s = { p = {}, n = {}, t = {}, c = {}, scan = 0 }; Ink.db.ah[k] = s end
+	s.p, s.n, s.t, s.c = s.p or {}, s.n or {}, s.t or {}, s.c or {}
 	return s
 end
 
@@ -42,8 +44,10 @@ function M:Record(id, name, unit, now, fresh)
 		-- 전체 스캔: 이번 스캔에서 처음 보면 새 값, 또 보면 더 싼 값
 		if self.seen[id] then
 			if unit < s.p[id] then s.p[id] = unit end
+			s.c[id] = (s.c[id] or 0) + 1
 		else
 			s.p[id] = unit
+			s.c[id] = 1
 			self.seen[id] = true
 		end
 	else
@@ -66,7 +70,7 @@ function M:Price(item)
 		end
 	end
 	if not id then return end
-	return s.p[id], s.t[id], id
+	return s.p[id], s.t[id], id, s.c and s.c[id]
 end
 ns.AHPrice = function(item) return M:Price(item) end
 
