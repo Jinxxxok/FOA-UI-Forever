@@ -13,6 +13,11 @@
 --    캐릭터 기준인지 계정 기준인지 발표가 없어서 이 캐릭터 · 계정 전체(FOA 를 쓴 캐릭터) 둘 다 보여 준다
 --    이미 있던 인스턴스에 다시 들어가는 건 안 센다 (초기화를 못 봤으면 몹 GUID 로 같은 인스턴스인지 확인)
 --    게임이 "너무 많은 인스턴스"로 막으면 그 시각도 기록 · 자리가 다시 나면 알림
+--  · 가방이 꽉 차서 못 주운 보스템(우편으로 온다)도 그 판에 넣는다
+--    ① 보스가 준 전리품 알림(ENCOUNTER_LOOT_RECEIVED) · 주사위 획득 · "우편" 메시지 ② 혼자일 때 연 보스 시체 창에 있던 것
+--    → 끝날 때 가방에 안 들어온 만큼 = 우편으로 올 보스템 (안에서 상인에게 팔거나 버려도 "주웠다" 메시지로 두 번 세지 않는다)
+--    ③ 그래도 모르면: 우편함을 열 때 시스템 우편 속 보스템을 그 던전 전리품 표로 확인 → 도착 시각(보관 30일 기준)이 걸친 판에 더한다
+--    우편함이 열려 있는 동안(안에서 우편 가방을 써도) 가방 변화는 판에 안 센다
 --  · 공격대: 기본은 판 정산에서 뺀다 (입장 수는 센다) · 귀속(처치 수 · 초기화 시각) · 주간 · 일일 초기화까지 남은 시간
 --  · 12.x: 보안 제한 중 숨겨진 값(GUID · 메시지)은 건너뛴다
 --  열기: /앵벌 · /foafarm · 키 설정 > FOA UI · 설정 > 던전 > 앵벌이 정산 · 던전 안 작은 표시줄 클릭
@@ -182,9 +187,23 @@ function M:Unit(id)
 	return sell, ah, name, q
 end
 
--- 개수 변화 → 값: 골드 · 아이템(높게) · 아이템(상인가) · 줄(값 큰 순: 번호 · 개수 · 값 · 경매 시세였나)
-function M:Value(raw)
-	local best, vend, unknown, lines = 0, 0, 0, {}
+-- 개수 변화 → 값: 골드 · 아이템(높게) · 아이템(상인가) · 줄(값 큰 순: 번호 · 개수 · 값 · 경매 시세였나 · 우편)
+--  mailed: 가방에 안 들어온 보스템 (우편으로 온다) → 아이템 값에 같이 넣는다
+function M:Value(raw, mailed)
+	local best, vend, unknown, lines, mail, mailN = 0, 0, 0, {}, 0, 0
+	for id, n in pairs(mailed or {}) do
+		local sell, ah = self:Unit(id)
+		local l = { id, n, 0, nil, true }
+		if not sell then
+			unknown = unknown + 1
+		elseif n > 0 then
+			local useAh = ah and ah > sell
+			l[3] = math.floor((useAh and ah or sell) * n + 0.5)
+			l[4] = useAh or nil
+			best, vend, mail, mailN = best + l[3], vend + sell * n, mail + l[3], mailN + n
+		end
+		lines[#lines + 1] = l
+	end
 	for id, n in pairs(raw.i or {}) do
 		local sell, ah = self:Unit(id)
 		local l = { id, n, 0 }
@@ -206,14 +225,14 @@ function M:Value(raw)
 		return x[1] < y[1]
 	end)
 	local gold = raw.m or 0
-	return { gold = gold, best = best, vend = vend, total = gold + best, unknown = unknown, lines = lines }
+	return { gold = gold, best = best, vend = vend, total = gold + best, unknown = unknown, lines = lines, mail = mail, mailN = mailN }
 end
 
 local function Top(lines, n)
 	local out = {}
 	for _, l in ipairs(lines) do
 		if #out >= (n or 8) then break end
-		if l[3] > 0 then out[#out + 1] = { l[1], l[2], l[3], l[4] and 1 or nil } end
+		if l[3] > 0 then out[#out + 1] = { l[1], l[2], l[3], l[4] and 1 or nil, l[5] and 1 or nil } end
 	end
 	return out
 end
@@ -318,21 +337,22 @@ function M:SessionTotal()
 	if not s then return end
 	local g, b, v, tin = 0, 0, 0, 0
 	local items = {}
-	local function addLine(id, n, val, ah)
-		local x = items[id]
-		if not x then x = { id, 0, 0 }; items[id] = x end
-		x[2], x[3] = x[2] + n, x[3] + val
-		if ah then x[4] = true end
+	local function addLine(l)
+		local key = l[1] .. (l[5] and "m" or "")
+		local x = items[key]
+		if not x then x = { l[1], 0, 0, nil, l[5] and true or nil }; items[key] = x end
+		x[2], x[3] = x[2] + l[2], x[3] + l[3]
+		if l[4] then x[4] = true end
 	end
 	for _, r in ipairs(self:SessionRuns()) do
 		g, b, v, tin = g + r.gold, b + r.best, v + (r.vend or r.best), tin + (r.tin or 0)
-		for _, l in ipairs(r.top or {}) do addLine(l[1], l[2], l[3], l[4]) end
+		for _, l in ipairs(r.top or {}) do addLine(l) end
 	end
 	local cur = fm.cur
 	if cur and cur.farm and cur.sid == s.sid then
-		local d = self:Value(self:CurRaw(cur))
+		local d = self:CurValue(cur)
 		g, b, v, tin = g + d.gold, b + d.best, v + d.vend, tin + self:CurTime(cur)
-		for _, l in ipairs(d.lines) do if l[3] > 0 then addLine(l[1], l[2], l[3], l[4]) end end
+		for _, l in ipairs(d.lines) do if l[3] > 0 then addLine(l) end end
 	end
 	local lines = {}
 	for _, x in pairs(items) do lines[#lines + 1] = x end
@@ -369,7 +389,7 @@ function M:Archive()
 		for k, n in pairs(count) do if n > wn or (n == wn and k < (where or "")) then where, wn = k, n end end
 		local t1 = math.max(s.last or 0, runs[1].t1 or 0)
 		local el = t1 - s.t0
-		table.insert(fm.hist, 1, { t0 = s.t0, t1 = t1, n = #runs, gold = g, best = b, total = g + b, tin = tin,
+		table.insert(fm.hist, 1, { sid = s.sid, t0 = s.t0, t1 = t1, n = #runs, gold = g, best = b, total = g + b, tin = tin,
 			ph = el >= 300 and (g + b) * 3600 / el or nil, where = where })
 		while #fm.hist > MAX_HIST do table.remove(fm.hist) end
 	end
@@ -381,8 +401,52 @@ end
 -------------------------------------------------------------------------------
 function M:CurRaw(cur)
 	local r = AddRaw({ m = 0, i = {} }, cur.acc or {})
-	if cur.inside and cur.sE then AddRaw(r, RawDiff(cur.sE, Snapshot())) end
+	if cur.inside and cur.sE and not cur.paused then AddRaw(r, RawDiff(cur.sE, Snapshot())) end
 	return r
+end
+
+-- 이 판에서 내 것이 된 보스템 (출처마다 따로 세고 아이템마다 가장 큰 수)
+local function Expected(cur)
+	local x = cur.exp
+	if not x then return end
+	local out = {}
+	local function mx(id, n) if type(n) == "number" and n > (out[id] or 0) then out[id] = n end end
+	for _, k in ipairs({ "enc", "won", "msg", "box" }) do
+		for id, n in pairs(x[k] or {}) do mx(id, n) end
+	end
+	if x.corpse then
+		local sum = {}
+		for _, items in pairs(x.corpse) do for id, n in pairs(items) do sum[id] = (sum[id] or 0) + n end end
+		for id, n in pairs(sum) do mx(id, n) end
+	end
+	return out
+end
+-- 가방에 안 들어온 보스템 = 우편으로 올 것 (주웠다는 메시지 · 가방에 는 수 중 큰 쪽만큼 빼고)
+function M:Mailed(cur, raw)
+	local exp = Expected(cur)
+	if not exp then return end
+	local out, any = {}, false
+	for id, n in pairs(exp) do
+		local got = math.max((cur.got and cur.got[id]) or 0, math.max(0, (raw.i or {})[id] or 0))
+		if n - got > 0 then out[id] = n - got; any = true end
+	end
+	return any and out or nil
+end
+function M:CurValue(cur)
+	local raw = self:CurRaw(cur)
+	return self:Value(raw, self:Mailed(cur, raw))
+end
+
+-- 우편함이 열려 있는 동안은 가방 · 돈 변화를 판에 안 센다
+function M:Pause(on)
+	local cur = self:DB().cur
+	if not (cur and cur.inside) then return end
+	if on and not cur.paused then
+		if cur.sE then AddRaw(cur.acc, RawDiff(cur.sE, Snapshot())) end
+		cur.paused = true
+	elseif not on and cur.paused then
+		cur.sE, cur.paused = Snapshot(), nil
+	end
 end
 function M:CurTime(cur)
 	return (cur.tin or 0) + ((cur.inside and cur.tE) and math.max(0, Now() - cur.tE) or 0)
@@ -414,18 +478,19 @@ end
 function M:ExitSegment(tx)
 	local cur = self:DB().cur
 	if not (cur and cur.inside) then return end
-	if cur.sE then AddRaw(cur.acc, RawDiff(cur.sE, Snapshot())) end
+	if cur.sE and not cur.paused then AddRaw(cur.acc, RawDiff(cur.sE, Snapshot())) end
 	cur.tin = (cur.tin or 0) + math.max(0, tx - (cur.tE or tx))
-	cur.inside, cur.tx, cur.sE, cur.cand = false, tx, nil, nil
+	cur.inside, cur.tx, cur.sE, cur.cand, cur.paused = false, tx, nil, nil, nil
 end
 
 function M:Revalue(r, tries)
 	tries = tries or 0
 	C_Timer.After(3, function()
 		if not r.raw then return end
-		local v = M:Value(r.raw)
+		local v = M:Value(r.raw, r.mailRaw)
 		if v.unknown == 0 or tries >= 2 then
-			r.gold, r.best, r.vend, r.top, r.raw = v.gold, v.best, v.vend, Top(v.lines), nil
+			r.gold, r.best, r.vend, r.top, r.raw, r.mailRaw = v.gold, v.best, v.vend, Top(v.lines), nil, nil
+			r.mail, r.mailN = v.mailN > 0 and v.mail or nil, v.mailN > 0 and v.mailN or nil
 			M:PaintAll()
 		else
 			M:Revalue(r, tries + 1)
@@ -442,18 +507,22 @@ function M:Finish(why)
 	if cur.inside then self:ExitSegment(t) end
 	fm.cur = nil
 	if not cur.farm then self:PaintAll(); return end
-	local v = self:Value(cur.acc)
+	local mailed = self:Mailed(cur, cur.acc)
+	local v = self:Value(cur.acc, mailed)
 	local r = { name = cur.name, map = cur.map, kind = cur.kind, t0 = cur.t0, t1 = cur.tx or t, tin = cur.tin or 0,
 		gold = v.gold, best = v.best, vend = v.vend, sid = cur.sid, top = Top(v.lines) }
-	if v.unknown > 0 then r.raw = cur.acc; self:Revalue(r) end
+	if v.mailN > 0 then r.mail, r.mailN = v.mail, v.mailN end
+	if mailed then r.mailItems = mailed end
+	if v.unknown > 0 then r.raw, r.mailRaw = cur.acc, mailed; self:Revalue(r) end
 	table.insert(fm.runs, 1, r)
 	while #fm.runs > MAX_RUNS do table.remove(fm.runs) end
 	self:Touch(r.t1)
 	if Ink.db.farmChat ~= false and why ~= "idle" and (r.tin or 0) >= 30 then
 		local per = self:PerHour()
-		Say(string.format("앵벌이 · %s %d판째 · %s · 골드 %s · 템 %s · 합계 |cffFFF468%s|r%s",
-			r.name or "?", #self:SessionRuns(), Dur(r.tin), Money(r.gold, true), Money(r.best, true), Money(r.gold + r.best, true),
-			per and (" · 정산 시간당 " .. Money(per)) or ""))
+		Say(string.format("앵벌이 · %s %d판째 · %s · 골드 %s · 템 %s%s · 합계 |cffFFF468%s|r%s",
+			r.name or "?", #self:SessionRuns(), Dur(r.tin), Money(r.gold, true), Money(r.best, true),
+			r.mailN and string.format(" (우편으로 올 보스템 %d개 %s 포함)", r.mailN, Money(r.mail)) or "",
+			Money(r.gold + r.best, true), per and (" · 정산 시간당 " .. Money(per)) or ""))
 	end
 	self:PaintAll()
 	return r
@@ -574,6 +643,7 @@ function M:OnSystem(msg)
 	if issecret(msg) or type(msg) ~= "string" or Ink.db.farm == false then return end
 	local fm = self:DB()
 	local now = Now()
+	if msg:find("|Hitem:", 1, true) then return self:MailMsg(msg) end
 	if self:IsReset(msg) then
 		local list = fm.resets
 		for i = #list, 1, -1 do if now - (list[i].t or 0) > ZKEEP then table.remove(list, i) end end
@@ -598,6 +668,255 @@ function M:OnSystem(msg)
 			Say(string.format("|cffFF6B5E게임이 입장을 막았어요|r (한 시간 %d번) · FOA 기록은 %d번뿐이라 정확한 시각은 몰라요 · 늦어도 %s", LIMIT, L.all, When(fm.waitUntil)))
 		end
 		self:PaintAll()
+	end
+end
+
+-------------------------------------------------------------------------------
+-- 보스템 (가방이 꽉 차서 못 주우면 우편으로 온다)
+-------------------------------------------------------------------------------
+-- 이 던전 보스 NPC 번호 · 보스 전리품 (FOA 던전 전리품 표 · 날개가 여럿이면 모두)
+function M:BossData(map, name)
+	self.bossCache = self.bossCache or {}
+	local k = tostring(map) .. "|" .. tostring(name)
+	local c = self.bossCache[k]
+	if c ~= nil then return c or nil end
+	local out
+	for _, d in ipairs(ns.FOREVER_LOOT and ns.FOREVER_LOOT.list or {}) do
+		if not d.soon and ((d.inst and d.inst == map) or (name and (d.ko == name or d.en == name or d.groupKo == name))) then
+			out = out or { npc = {}, items = {} }
+			for _, b in ipairs(d.bosses or {}) do
+				if type(b[3]) == "number" and b[3] > 0 then out.npc[b[3]] = true end
+				for _, id in ipairs(type(b[2]) == "table" and b[2] or {}) do out.items[id] = true end
+			end
+		end
+	end
+	self.bossCache[k] = out or false
+	return out
+end
+
+local function IsMe(name)
+	name = plain(name)
+	if type(name) ~= "string" then return false end
+	return (name:gsub("%-.*$", "")) == UnitName("player")
+end
+local function ItemId(link) return type(link) == "string" and tonumber(link:match("item:(%d+)")) or nil end
+
+-- 판에 보스템 기대치 더하기 (src: enc 보스 알림 · won 주사위 · msg 우편 메시지 · box 우편함)
+function M:Expect(src, id, n)
+	local cur = self:DB().cur
+	if not (cur and cur.farm and id) then return end
+	if not cur.inside and Now() - (cur.tx or 0) > 900 then return end
+	cur.exp = cur.exp or {}
+	local t = cur.exp[src] or {}
+	cur.exp[src] = t
+	t[id] = (t[id] or 0) + (n or 1)
+	self:PaintAll()
+end
+
+function M:OnEncLoot(_, itemID, link, qty, player)
+	if not IsMe(player) then return end
+	self:Expect("enc", plain(itemID) or ItemId(plain(link)), plain(qty) or 1)
+end
+
+-- 전리품 메시지: 내가 주운 것(두 번 세지 않게) · 주사위로 얻은 것 · 우편으로 보냈다는 것
+local function CapPattern(s)
+	if type(s) ~= "string" or s == "" then return end
+	s = s:gsub("|1[^;]*;[^;]*;", "\1"):gsub("%%%d?%$?s", "\2"):gsub("%%%d?%$?d", "\3")
+	s = s:gsub("([%%%(%)%.%+%-%*%?%[%]%^%$])", "%%%1")
+	return "^" .. s:gsub("\1", ".-"):gsub("\2", "(.+)"):gsub("\3", "(%%d+)")
+end
+local GOT = { "LOOT_ITEM_SELF_MULTIPLE", "LOOT_ITEM_PUSHED_SELF_MULTIPLE", "LOOT_ITEM_SELF", "LOOT_ITEM_PUSHED_SELF" }
+local WON = { "LOOT_ROLL_YOU_WON_NO_SPAM_NEED", "LOOT_ROLL_YOU_WON_NO_SPAM_GREED", "LOOT_ROLL_YOU_WON_NO_SPAM_DE", "LOOT_ROLL_YOU_WON" }
+function M:LootPatterns()
+	if self.pats then return self.pats end
+	local p = { got = {}, won = {} }
+	for _, k in ipairs(GOT) do local x = CapPattern(_G[k]); if x then p.got[#p.got + 1] = x end end
+	for _, k in ipairs(WON) do local x = CapPattern(_G[k]); if x then p.won[#p.won + 1] = x end end
+	self.pats = p
+	return p
+end
+function M:OnLootMsg(msg)
+	if issecret(msg) or type(msg) ~= "string" or not msg:find("|Hitem:", 1, true) then return end
+	local cur = self:DB().cur
+	if not (cur and cur.farm) then return end
+	local p = self:LootPatterns()
+	for _, pat in ipairs(p.got) do
+		local link, n = msg:match(pat)
+		local id = ItemId(link)
+		if id then
+			if cur.inside then
+				cur.got = cur.got or {}
+				cur.got[id] = (cur.got[id] or 0) + (tonumber(n) or 1)
+			end
+			return
+		end
+	end
+	for _, pat in ipairs(p.won) do
+		local id = ItemId((msg:match(pat)))
+		if id then return self:Expect("won", id, 1) end
+	end
+	self:MailMsg(msg)
+end
+-- "… 우편으로 …" 메시지에 아이템 링크가 있으면 우편으로 올 것
+function M:MailMsg(msg)
+	if not (msg:find("우편", 1, true) or msg:lower():find("mail", 1, true)) then return end
+	for link, rest in msg:gmatch("(|Hitem:[^|]+|h[^|]*|h)|?r?([^|]*)") do
+		local id = ItemId(link)
+		if id then self:Expect("msg", id, tonumber(rest:match("^%s*[xX](%d+)")) or 1) end
+	end
+end
+
+-- 혼자 · 개인 전리품일 때 연 보스 시체 창: 거기 있던 내 보스템 (가방이 꽉 차 못 주워도)
+local function SoloOrPersonal()
+	if not (IsInGroup and IsInGroup()) then return true end
+	if C_PartyInfo and C_PartyInfo.GetLootMethod and Enum and Enum.LootMethod then
+		local ok, m = pcall(C_PartyInfo.GetLootMethod)
+		if ok and m == Enum.LootMethod.Personal then return true end
+	end
+	return false
+end
+function M:OnLootOpened()
+	local cur = self:DB().cur
+	if not (cur and cur.farm and cur.inside) or not SoloOrPersonal() then return end
+	if not (GetNumLootItems and GetLootSlotLink and GetLootSourceInfo) then return end
+	local bd = self:BossData(cur.map, cur.name)
+	if not bd then return end
+	for i = 1, (GetNumLootItems() or 0) do
+		local id = ItemId(plain(GetLootSlotLink(i)))
+		if id then
+			local _, _, qty = GetLootSlotInfo(i)
+			local src = { GetLootSourceInfo(i) }
+			for j = 1, #src, 2 do
+				local g = plain(src[j])
+				local npc = type(g) == "string" and tonumber((select(6, strsplit("-", g))))
+				if npc and bd.npc[npc] then
+					cur.exp = cur.exp or {}
+					cur.exp.corpse = cur.exp.corpse or {}
+					local c = cur.exp.corpse[g] or {}
+					cur.exp.corpse[g] = c
+					local q = plain(src[j + 1]) or plain(qty) or 1
+					if q > (c[id] or 0) then c[id] = q end
+				end
+			end
+		end
+	end
+	self:PaintAll()
+end
+
+-- 우편함: 시스템 우편 속 보스템 → 도착 시각이 걸친 판에 (이미 "우편으로 올 것"으로 센 것은 짝만 맞춘다)
+local MAIL_KEEP = 30 * 86400
+local AH_SUBJ = { "AUCTION_EXPIRED_MAIL_SUBJECT", "AUCTION_REMOVED_MAIL_SUBJECT", "AUCTION_OUTBID_MAIL_SUBJECT",
+	"AUCTION_WON_MAIL_SUBJECT", "AUCTION_SOLD_MAIL_SUBJECT" }
+function M:IsAuctionMail(i, subject)
+	if GetInboxInvoiceInfo then
+		local ok, kind = pcall(GetInboxInvoiceInfo, i)
+		if ok and kind then return true end
+	end
+	if type(subject) ~= "string" then return false end
+	self.ahPats = self.ahPats or {}
+	if #self.ahPats == 0 then for _, k in ipairs(AH_SUBJ) do local x = Pattern(_G[k]); if x then self.ahPats[#self.ahPats + 1] = x end end end
+	for _, pat in ipairs(self.ahPats) do if subject:match(pat) then return true end end
+	return false
+end
+
+function M:RunAt(t, items)
+	local fm = self:DB()
+	local function ok(r)
+		local bd = self:BossData(r.map, r.name)
+		if not bd then return false end
+		for _, it in ipairs(items) do if bd.items[it[1]] then return true end end
+		return false
+	end
+	local cur = fm.cur
+	if cur and cur.farm and t >= cur.t0 and t <= Now() + 60 and ok(cur) then return cur, true end
+	local tail
+	for _, r in ipairs(fm.runs) do               -- 최근 판부터
+		if t >= (r.t0 or 0) and t <= (r.t1 or 0) + 900 and ok(r) then
+			if t <= (r.t1 or 0) + 60 then return r end
+			tail = tail or r
+		end
+	end
+	return tail
+end
+
+function M:AddMail(r, items, isCur)
+	if isCur then
+		for _, it in ipairs(items) do self:Expect("box", it[1], it[2]) end
+		return
+	end
+	local add, any = {}, false
+	r.mailClaim = r.mailClaim or {}
+	for _, it in ipairs(items) do
+		local id, n = it[1], it[2]
+		local have = ((r.mailItems or {})[id] or 0) - (r.mailClaim[id] or 0)
+		local c = math.min(n, math.max(0, have))
+		if c > 0 then r.mailClaim[id] = (r.mailClaim[id] or 0) + c; n = n - c end
+		if n > 0 then add[id] = (add[id] or 0) + n; any = true end
+	end
+	if not any then return end
+	local v = self:Value({ m = 0, i = {} }, add)
+	if v.mailN == 0 then return end
+	r.best, r.vend = r.best + v.best, (r.vend or 0) + v.vend
+	r.mail, r.mailN = (r.mail or 0) + v.mail, (r.mailN or 0) + v.mailN
+	r.mailItems = r.mailItems or {}
+	for id, n in pairs(add) do
+		r.mailItems[id] = (r.mailItems[id] or 0) + n
+		r.mailClaim[id] = (r.mailClaim[id] or 0) + n
+	end
+	r.top = r.top or {}
+	for _, l in ipairs(v.lines) do
+		if l[3] > 0 then r.top[#r.top + 1] = { l[1], l[2], l[3], l[4] and 1 or nil, 1 } end
+	end
+	table.sort(r.top, function(x, y) if x[3] ~= y[3] then return x[3] > y[3] end return x[1] < y[1] end)
+	while #r.top > 8 do table.remove(r.top) end
+	for _, h in ipairs(self:DB().hist) do
+		if h.sid and h.sid == r.sid then h.best, h.total = (h.best or 0) + v.best, (h.total or 0) + v.best end
+	end
+	self:PaintAll()
+	return v.mail, v.mailN
+end
+
+function M:ScanMail()
+	if Ink.db.farm == false or not (GetInboxNumItems and GetInboxHeaderInfo and GetInboxItem) then return end
+	local fm = self:DB()
+	local now = Now()
+	fm.mailDone = fm.mailDone or {}
+	for k, t in pairs(fm.mailDone) do if now - t > MAIL_KEEP + 86400 then fm.mailDone[k] = nil end end
+	local found = {}
+	for i = 1, (GetInboxNumItems() or 0) do
+		local _, _, sender, subject, _, cod, daysLeft, hasItem, _, wasReturned, _, canReply, isGM = GetInboxHeaderInfo(i)
+		sender, subject, daysLeft = plain(sender), plain(subject), plain(daysLeft)
+		if hasItem and (cod or 0) == 0 and not wasReturned and not canReply and not isGM and type(daysLeft) == "number"
+			and not self:IsAuctionMail(i, subject) then
+			local items, ids = {}, {}
+			for a = 1, (ATTACHMENTS_MAX_RECEIVE or 16) do
+				local _, itemID, _, count = GetInboxItem(i, a)
+				itemID = plain(itemID)
+				if itemID then items[#items + 1] = { itemID, plain(count) or 1 }; ids[#ids + 1] = itemID end
+			end
+			if #items > 0 then
+				local expiry = now + daysLeft * 86400
+				local key = (sender or "?") .. "|" .. (subject or "?") .. "|" .. math.floor(expiry / 600) .. "|" .. table.concat(ids, ",")
+				if not fm.mailDone[key] then found[#found + 1] = { key = key, t = expiry - MAIL_KEEP, items = items } end
+			end
+		end
+	end
+	table.sort(found, function(a, b) return a.t < b.t end)
+	local sum, n, where, seen = 0, 0, {}, {}
+	for _, m in ipairs(found) do
+		fm.mailDone[m.key] = now
+		local r, isCur = self:RunAt(m.t, m.items)
+		if r then
+			local v, k = self:AddMail(r, m.items, isCur)
+			if v and k and k > 0 then
+				sum, n = sum + v, n + k
+				local label = (r.name or "?") .. " " .. HM(r.t0)
+				if not seen[label] then seen[label] = true; where[#where + 1] = label end
+			end
+		end
+	end
+	if n > 0 then
+		Say(string.format("우편으로 온 보스템 %d개를 그 판에 더했어요 · %s 판 · %s", n, table.concat(where, " · "), Money(sum, true)))
 	end
 end
 
@@ -721,7 +1040,7 @@ function M:PaintMini(clockOnly)
 	local done = on and not live and not (cur and cur.inside) and last and fm.sess and last.sid == fm.sess.sid and (now - (last.t1 or 0)) < 900
 	if not (live or done) then f:Hide(); return end
 	if not clockOnly or not self.miniVal then
-		self.miniVal = live and self:Value(self:CurRaw(cur)).total or nil
+		self.miniVal = live and self:CurValue(cur).total or nil
 		self.miniPH = self:PerHour()
 		self.miniLim = self:LimitShort(self:Limit(now))
 	end
@@ -928,7 +1247,7 @@ function M:Build()
 	f.foot:SetPoint("LEFT", f.mode, "RIGHT", 12, 0)
 	f.foot:SetWidth(W - 290)
 	f.foot:SetWordWrap(true)
-	f.foot:SetText("같은 인스턴스 = 한 판 (죽거나 잠깐 나와도) · 초기화하면 새 판 · 두 시간 쉬면 정산 새로 · 밖에서 판 것 · 수리비는 안 셈")
+	f.foot:SetText("같은 인스턴스 = 한 판 (죽거나 잠깐 나와도) · 초기화하면 새 판 · 두 시간 쉬면 정산 새로 · 밖에서 판 것 · 수리비는 안 셈 · |cffE3C07A*|r 우편으로 오는 보스템 포함")
 	self.frame = f
 	return f
 end
@@ -961,7 +1280,7 @@ function M:Paint()
 	-- 카드 1: 이번 판
 	local c1 = f.cards[1]
 	if farmCur then
-		local d, tin = self:Value(self:CurRaw(farmCur)), self:CurTime(farmCur)
+		local d, tin = self:CurValue(farmCur), self:CurTime(farmCur)
 		c1.value:SetText(Money(d.total, true))
 		c1.sub:SetText((farmCur.name or "?") .. " · " .. Dur(tin) .. (farmCur.inside and "" or " · 밖"))
 		c1.tipFn = function(tt) M:LootTip(tt, farmCur.name, d.gold, d.best, d.vend, d.lines, tin) end
@@ -1074,9 +1393,9 @@ function M:Paint()
 	-- 판 목록 (진행 중인 판이 맨 위)
 	local list = {}
 	if farmCur then
-		local cd = self:Value(self:CurRaw(farmCur))
+		local cd = self:CurValue(farmCur)
 		list[1] = { live = true, name = farmCur.name, t0 = farmCur.t0, tin = self:CurTime(farmCur), gold = cd.gold, best = cd.best, vend = cd.vend,
-			lines = cd.lines, inside = farmCur.inside }
+			lines = cd.lines, inside = farmCur.inside, mailN = cd.mailN > 0 and cd.mailN or nil }
 	end
 	local runs = self:SessionRuns()
 	for _, r in ipairs(runs) do list[#list + 1] = r end
@@ -1094,7 +1413,7 @@ function M:Paint()
 			row.c[3]:SetText(HM(r.t0))
 			row.c[4]:SetText(Dur(r.tin) .. (r.live and not r.inside and " · 밖" or ""))
 			row.c[5]:SetText(Money(r.gold, true))
-			row.c[6]:SetText(Money(r.best, true))
+			row.c[6]:SetText(Money(r.best, true) .. (r.mailN and "|cffE3C07A*|r" or ""))
 			row.c[7]:SetText(Money(v, true))
 			row.c[8]:SetText((r.tin or 0) >= 60 and Money(v * 3600 / r.tin) or "—")
 		end
@@ -1107,6 +1426,9 @@ function M:LootTip(tt, title, gold, best, vend, lines, sec)
 	tt:AddDoubleLine(title or "", Money(gold + best, true), 1, 0.96, 0.41, 1, 0.96, 0.41)
 	tt:AddDoubleLine("골드 (주운 돈 · 안에서 판 돈)", Money(gold, true), 0.75, 0.77, 0.8, 0.95, 0.94, 0.9)
 	tt:AddDoubleLine("아이템 (늘어난 것 - 쓴 것)", Money(best, true), 0.75, 0.77, 0.8, 0.95, 0.94, 0.9)
+	local mail = 0
+	for _, l in ipairs(lines or {}) do if l[5] then mail = mail + (l[3] or 0) end end
+	if mail > 0 then tt:AddDoubleLine("  그중 우편으로 오는 보스템", Money(mail, true), 0.89, 0.75, 0.48, 0.89, 0.75, 0.48) end
 	if vend and math.floor(vend + 0.5) ~= math.floor(best + 0.5) then
 		tt:AddDoubleLine("  다 상인에게 팔면", Money(vend, true), 0.56, 0.58, 0.61, 0.7, 0.72, 0.75)
 	end
@@ -1118,7 +1440,7 @@ function M:LootTip(tt, title, gold, best, vend, lines, sec)
 			local _, _, name, q = self:Unit(l[1])
 			local col = ITEM_QUALITY_COLORS and q and ITEM_QUALITY_COLORS[q]
 			if shown == 0 then tt:AddLine(" ") end
-			tt:AddDoubleLine((name or ("아이템 " .. l[1])) .. (l[2] ~= 1 and (" x" .. l[2]) or "") .. (l[4] and " |cff8E939B경매|r" or ""),
+			tt:AddDoubleLine((name or ("아이템 " .. l[1])) .. (l[2] ~= 1 and (" x" .. l[2]) or "") .. (l[4] and " |cff8E939B경매|r" or "") .. (l[5] and " |cffE3C07A우편|r" or ""),
 				Money(l[3], true), col and col.r or 0.85, col and col.g or 0.85, col and col.b or 0.85, 0.95, 0.94, 0.9)
 			shown = shown + 1
 		end
@@ -1134,6 +1456,7 @@ function M:RowTip(row)
 	else
 		self:LootTip(GameTooltip, r.name or "?", r.gold, r.best, r.vend, r.top, r.tin)
 		GameTooltip:AddLine(When(r.t0) .. " ~ " .. When(r.t1) .. " · 안에 있던 시간 " .. Dur(r.tin) .. " · 아이템은 값 큰 8개까지", 0.56, 0.58, 0.61)
+		if r.mailN then GameTooltip:AddLine("* 가방이 꽉 차서 못 주운 보스템(우편으로 옴) " .. r.mailN .. "개 포함", 0.89, 0.75, 0.48, true) end
 	end
 	GameTooltip:Show()
 end
@@ -1191,10 +1514,11 @@ function M:Init()
 	self:BuildMini()
 	local e = CreateFrame("Frame")
 	local evs = { "PLAYER_ENTERING_WORLD", "ZONE_CHANGED_NEW_AREA", "CHAT_MSG_SYSTEM", "UI_ERROR_MESSAGE", "BAG_UPDATE_DELAYED", "PLAYER_MONEY",
-		"PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UPDATE_INSTANCE_INFO", "GET_ITEM_INFO_RECEIVED" }
+		"PLAYER_TARGET_CHANGED", "UPDATE_MOUSEOVER_UNIT", "NAME_PLATE_UNIT_ADDED", "UPDATE_INSTANCE_INFO", "GET_ITEM_INFO_RECEIVED",
+		"ENCOUNTER_LOOT_RECEIVED", "CHAT_MSG_LOOT", "LOOT_OPENED", "MAIL_SHOW", "MAIL_CLOSED", "MAIL_INBOX_UPDATE" }
 	for _, ev in ipairs(evs) do pcall(e.RegisterEvent, e, ev) end
 	local function enter() local ok, err = pcall(M.OnEnterWorld, M); if not ok then Ink:LogError("Farm.Enter: " .. tostring(err)) end end
-	e:SetScript("OnEvent", function(_, ev, a1, a2)
+	e:SetScript("OnEvent", function(_, ev, a1, a2, a3, a4, a5)
 		if Ink.db.farm == false and ev ~= "UPDATE_INSTANCE_INFO" then return end
 		local c = M:DB().cur
 		if c and c.inside and ev ~= "PLAYER_ENTERING_WORLD" and ev ~= "ZONE_CHANGED_NEW_AREA" then c.seen = Now() end
@@ -1216,6 +1540,21 @@ function M:Init()
 				if type(a1) == "string" then M:CheckGUID(a1) end
 			elseif ev == "GET_ITEM_INFO_RECEIVED" then
 				if M.frame and M.frame:IsShown() then M:PaintAll() end
+			elseif ev == "ENCOUNTER_LOOT_RECEIVED" then
+				M:OnEncLoot(a1, a2, a3, a4, a5)
+			elseif ev == "CHAT_MSG_LOOT" then
+				M:OnLootMsg(a1)
+			elseif ev == "LOOT_OPENED" then
+				M:OnLootOpened()
+			elseif ev == "MAIL_SHOW" then
+				M:Pause(true)
+			elseif ev == "MAIL_CLOSED" then
+				M:Pause(false)
+			elseif ev == "MAIL_INBOX_UPDATE" then
+				if not M.mailQueued then
+					M.mailQueued = true
+					C_Timer.After(0.5, function() M.mailQueued = nil; local ok2, err2 = pcall(M.ScanMail, M); if not ok2 then Ink:LogError("Farm.Mail: " .. tostring(err2)) end end)
+				end
 			else
 				M:PaintAll()
 			end
